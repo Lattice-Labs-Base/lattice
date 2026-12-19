@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>VERA V6 Mainnet Public Verifier</title><style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#0b1220;color:#e7edf7}
+*{box-sizing:border-box}body{margin:0;padding:20px 14px 44px}main{max-width:760px;margin:auto}
+h1{font-size:clamp(24px,6vw,34px);line-height:1.2;margin:0 0 10px}h2{font-size:1.14rem;margin:0 0 10px}
+p{line-height:1.55;color:#bac6d8}section{background:#142033;border:1px solid #2c405a;border-radius:12px;padding:16px;margin:16px 0}
+label{display:block;margin:12px 0 6px;font-weight:650}input,textarea,button{font:inherit;width:100%;padding:12px;color:inherit;background:#0b1525;border:1px solid #40536e;border-radius:8px}
+button{background:#2459a6;border:0;margin-top:12px;font-weight:700;cursor:pointer}button:disabled{opacity:.48;cursor:default}
+textarea{min-height:100px;resize:vertical}pre,.status{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:#0b1525;padding:12px;border-radius:8px;font-size:.85rem}
+pre:empty{display:none}.good{color:#a3efc6;border:1px solid #337851}.bad{color:#ffb6b6;border:1px solid #9d4242}
+.notice{border-left:4px solid #ecb45b;padding-left:12px}a{color:#86baff;overflow-wrap:anywhere}.small{font-size:.85rem}
+nav{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}code{overflow-wrap:anywhere}input[type=file]{font-size:.9rem}
+.vera-file-input-native{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important;opacity:0!important}
+.vera-file-picker{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:6px 0 12px}.vera-file-picker button{width:auto;margin:0;background:#26364d}.vera-file-picker-name{overflow-wrap:anywhere;font-size:.85rem}
+</style></head><body><main><h1>VERA V6 Mainnet Public Verifier</h1><p><strong>Base Mainnet · Chain ID 8453</strong></p>
+<p>Read-only signature and on-chain anchor verification. No payment is performed. A valid anchor does not by itself guarantee settle() will succeed.</p>
+<section><h2>Verification data</h2><label for="file">Mainnet API HTTP 200 Response JSON</label><input type="file" id="file" accept=".json,application/json"><label for="json">Or paste the full API response JSON</label><textarea id="json" spellcheck="false" autocapitalize="off"></textarea><label>Attestation Digest</label><pre id="digest"></pre><label for="tx">Base Mainnet Anchor Transaction Hash</label><input id="tx" placeholder="0x followed by 64 hex characters" spellcheck="false" autocapitalize="off" autocomplete="off"><button id="verify">Run Public Verification</button><p id="status" class="status" role="status">Select a response and matching anchor hash.</p></section>
+<section><h2>Verification result</h2><pre id="summary"></pre><pre id="result"></pre><a id="explorer" hidden target="_blank" rel="noopener noreferrer">View anchor on BaseScan</a><button id="save" disabled>Save Verification Result JSON</button></section><p class="small">Endpoint: <code>https://vera-v6-mainnet-api.onrender.com/v1/verify/attestation</code></p>
+<nav><a href="../vera-v6-genesis-test/vera-v6-mainnet-transaction-signing.html">Transaction Signing</a><a href="../vera-v6-genesis-test/vera-v6-mainnet-api-submit.html">API Submission</a><a href="vera-v6-mainnet-verifier.html">Public Verifier</a></nav></main><script>
+"use strict";
+const C=Object.freeze({chain:"8453",gate:"0x56ade602180ba1e5aebe87a7671196a830e56b69",registry:"0x1d35c65452f66d5ed71969ca87458f1901f708ce",merchant:"0xdb8834fd331f1a06491115be7236742f7021ae9d",asset:"0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",buyer:"0xc0926ed143c84b3d396fe7403ac87144598d23d0",verifier:"0x1a1b20eea35d40b823928c6f67e23ddaad8beb0e",anchorer:"0x9b96d749eaf16c978a6ab0a05e4c725be0ff9174",amount:"10000",keyId:"vera-mainnet-genesis-1",api:"https://vera-v6-mainnet-api.onrender.com"});
+const $=id=>document.getElementById(id);
+const now=()=>Math.floor(Date.now()/1000);
+const same=(a,b)=>typeof a==="string"&&typeof b==="string"&&a.toLowerCase()===b.toLowerCase();
+const isAddress=x=>typeof x==="string"&&/^0x[0-9a-f]{40}$/i.test(x)&&!/^0x0{40}$/i.test(x);
+const isHash=x=>typeof x==="string"&&/^0x[0-9a-f]{64}$/i.test(x);
+const isDecimal=x=>typeof x==="string"&&/^(0|[1-9][0-9]*)$/.test(x)&&BigInt(x)<1n<<64n;
+const isSig=x=>typeof x==="string"&&/^(?:0x)?[0-9a-f]{130}$/i.test(x);
+const isML=x=>typeof x==="string"&&/^[0-9a-f]{9254}$/i.test(x);
+function demand(ok,msg){if(!ok)throw Error(msg);}
+const exactKeys=(obj,keys)=>obj!==null&&typeof obj==="object"&&!Array.isArray(obj)&&Object.keys(obj).sort().join(",")===keys.slice().sort().join(",");
+function status(id,msg,type=""){$(id).textContent=msg;$(id).className="status "+type;}
+async function readFile(id,max){const f=$(id).files?.[0];demand(f&&f.size>0&&f.size<=max,"Select a JSON file of valid size.");return await f.text();}
+function download(name,data){const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+const payloadKeys=["protocolVersion","algorithm","requestId","orderId","chainId","buyer","merchant","paymentContract","assetAddress","amount","recipient","calldataHash","nonce","deadline","publicKeyId","walletAuthorizationDigest"];
+function checkPayload(p,live=true){
+ demand(p&&Object.keys(p).sort().join(",")===payloadKeys.slice().sort().join(",")&&payloadKeys.every(k=>typeof p[k]==="string"),"Invalid TransactionPayload fields.");
+ demand(p.protocolVersion==="6.0.0"&&p.algorithm==="ML-DSA-87"&&p.chainId===C.chain,"Wrong VERA version or network; Base Mainnet only.");
+ demand(same(p.paymentContract,C.gate)&&same(p.merchant,C.merchant)&&same(p.recipient,C.merchant)&&same(p.assetAddress,C.asset)&&p.amount===C.amount,"Payment terms do not match the Mainnet trial.");
+ demand(isAddress(p.buyer)&&[p.buyer,p.merchant,p.recipient,p.paymentContract,p.assetAddress,p.calldataHash,p.walletAuthorizationDigest].every(v=>v===v.toLowerCase()),"Invalid address or noncanonical hex.");
+ demand(isHash(p.calldataHash)&&isHash(p.walletAuthorizationDigest)&&isDecimal(p.nonce)&&isDecimal(p.deadline)&&[p.requestId,p.orderId,p.publicKeyId].every(v=>/^[A-Za-z0-9._:-]{1,128}$/.test(v)),"Invalid payload data.");
+ demand(p.publicKeyId===C.keyId,"Wrong Mainnet Genesis Key ID.");
+ if(live)demand(BigInt(p.deadline)>BigInt(now()),"Payload expired. Sign a fresh payload; do not change the signed deadline.");
+ return p;
+}
+function checkRegistry(r){
+ demand(r&&Array.isArray(r.records)&&r.records.length===1&&r.head?.Head?.KeyID===C.keyId&&r.head.Head.Sequence==="1","Select the Mainnet Genesis Registry (vera-mainnet-genesis-1), not Sepolia.");
+ const rec=r.records[0]?.record,h=r.head.Head;
+ demand(exactKeys(r.head,["Head","AuthoritySignatureHex"])&&exactKeys(h,["RegistryVersion","Sequence","KeyID","RecordHash","IssuedAt","ExpiresAt"])&&exactKeys(r.records[0],["record","authoritySignatureHex"])&&exactKeys(rec,["registryVersion","algorithm","keyId","publicKeyHex","status","sequence","issuedAt","notBefore","expiresAt","previousRecordHash"]),"Unexpected Genesis fields. Use the public Registry JSON only.");
+ demand(rec?.keyId===C.keyId&&rec.algorithm==="ML-DSA-87"&&rec.sequence==="1"&&rec.status==="active","Invalid Genesis record.");
+ demand(isDecimal(rec.notBefore)&&isDecimal(rec.expiresAt)&&isDecimal(h.IssuedAt)&&isDecimal(h.ExpiresAt)&&BigInt(rec.notBefore)<=BigInt(now())&&BigInt(h.IssuedAt)<=BigInt(now())&&BigInt(rec.expiresAt)>BigInt(now())&&BigInt(h.ExpiresAt)>BigInt(now()),"Genesis Registry is not currently valid.");
+ demand(isML(r.records[0].authoritySignatureHex)&&isML(r.head.AuthoritySignatureHex)&&/^[0-9a-f]{5184}$/i.test(rec.publicKeyHex),"Invalid registry signature/key encoding.");
+ return r;
+}
+function summary(p){return "Buyer: "+p.buyer+"\nRecipient: "+p.recipient+"\nToken: "+p.assetAddress+"\nAmount: 0.01 USDC ("+p.amount+" units)\nPaymentGate: "+p.paymentContract+"\nChain ID: "+p.chainId+"\nKey ID: "+p.publicKeyId+"\nRequest ID: "+p.requestId+"\nNonce: "+p.nonce+"\nDeadline: "+new Date(Number(p.deadline)*1000).toISOString();}
+async function payloadHash(p){const canonical=JSON.stringify(Object.fromEntries(Object.keys(p).sort().map(k=>[k,p[k]])));return "0x"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonical))),v=>v.toString(16).padStart(2,"0")).join("");}
+function checkAttestation(source){
+ demand(source?.valid===true&&source.protocolVersion==="6.0.0"&&source.algorithm==="ML-DSA-87"&&source.keyId===C.keyId&&source.registrySequence==="1","Select a successful Mainnet API response JSON.");
+ const i=source.attestation,a=i?.attestation;
+ demand(exactKeys(a,["attestationId","payloadHash","calldataHash","walletAuthorizationDigest","keyIdHash","requestIdHash","buyer","merchant","assetAddress","recipient","amount","nonce","registrySequence","issuedAt","deadline","anchorRegistry"]),"Unexpected attestation fields.");
+ demand(i&&a&&isSig(i.verifierSignature)&&isHash(i.attestationDigest)&&isHash(i.payloadHash)&&same(i.payloadHash,a.payloadHash)&&a.registrySequence==="1","Invalid attestation response.");
+ demand(same(a.anchorRegistry,C.registry)&&same(a.merchant,C.merchant)&&same(a.recipient,C.merchant)&&same(a.assetAddress,C.asset)&&a.amount===C.amount&&isAddress(a.buyer),"Attestation does not match the Mainnet trial.");
+ demand([a.attestationId,a.payloadHash,a.calldataHash,a.walletAuthorizationDigest,a.keyIdHash,a.requestIdHash].every(isHash)&&[a.deadline,a.nonce,a.issuedAt].every(isDecimal)&&i.expiration===a.deadline,"Invalid attestation fields.");
+ return i;
+}
+
+let verified=null,busy=false;
+function clearResult(){verified=null;$("result").textContent="";$("summary").textContent="";$("save").disabled=true;$("explorer").hidden=true;}
+$("file").onchange=async()=>{clearResult();try{$("json").value=await readFile("file",1024*1024);const i=checkAttestation(JSON.parse($("json").value));status("status","Response loaded. Enter the matching ANCHORED transaction hash from the Mainnet outbox.","good");$("digest").textContent=i.attestationDigest;}catch(e){$("json").value="";$("digest").textContent="";status("status","File error: "+e.message,"bad");}};
+$("json").oninput=()=>{clearResult();$("digest").textContent="";};
+$("tx").oninput=clearResult;
+$("verify").onclick=async()=>{
+ if(busy)return;clearResult();busy=true;for(const id of ["file","json","tx","verify"])$(id).disabled=true;
+ try{
+ const source=JSON.parse($("json").value),i=checkAttestation(source),tx=$("tx").value.trim();demand(isHash(tx),"Enter the Base Mainnet anchor transaction hash (0x + 64 hex characters).");
+ $("digest").textContent=i.attestationDigest;status("status","Querying Mainnet Public Verifier…");
+ const res=await fetch(C.api+"/v1/verify/attestation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({attestation:i.attestation,verifierSignature:i.verifierSignature,transactionHash:tx}),redirect:"error",credentials:"omit",cache:"no-store"});
+ let data;try{data=JSON.parse(await res.text());}catch{throw Error("HTTP "+res.status+" — non-JSON response.");}
+ $("result").textContent=JSON.stringify(data,null,2);demand(res.ok,"HTTP "+res.status+" — "+(data.error||"Verification failed")+(res.status===404?" (check the matching anchor hash; wait for confirmations if needed)":""));
+ demand(data.valid===true&&data.verification==="VERIFIED_SIGNATURE_AND_ONCHAIN_ANCHOR"&&same(data.attestationDigest,i.attestationDigest)&&same(data.payloadHash,i.payloadHash)&&same(data.anchorRegistry,C.registry)&&same(data.transactionHash,tx)&&same(data.verifierAddress,C.verifier)&&same(data.anchorer,C.anchorer)&&isDecimal(data.confirmations)&&BigInt(data.confirmations)>=2n,"Unexpected verification identity or result.");
+ const eligible=data.settlementEligible===true&&data.verifierAuthorized===true&&data.verifierRevoked===false;const fresh=BigInt(i.attestation.deadline)>BigInt(now());
+ $("summary").textContent="valid: true\nverification: "+data.verification+"\nverifierAuthorized: "+data.verifierAuthorized+"\nverifierRevoked: "+data.verifierRevoked+"\nsettlementEligible (API): "+data.settlementEligible+"\nConfirmations: "+data.confirmations+"\nDeadline: "+(fresh?"not expired":"EXPIRED")+"\n"+(eligible&&fresh?"Anchor and verifier checks passed; balance, allowance, nonce/attestation reuse and settlement simulation still required.":"Do not settle this attestation.");
+ verified=data;$("save").disabled=false;$("explorer").href="https://basescan.org/tx/"+tx;$("explorer").hidden=false;
+ status("status","Signature and on-chain anchor verified. "+(eligible&&fresh?"No payment has been executed.":"Not ready for settlement."),"good");
+ }catch(e){status("status",e.message||String(e),"bad");}finally{busy=false;for(const id of ["file","json","tx","verify"])$(id).disabled=false;}
+};
+$("save").onclick=()=>{if(verified)download("vera-v6-mainnet-verification-"+verified.attestationDigest.slice(2,14)+".json",verified);};
+
+</script><script>
+/* Local-only custom English labels for native file inputs. File reading remains unchanged. */
+(function(){
+  function installVeraEnglishFilePickers(){
+    document.querySelectorAll('input[type="file"]:not([data-vera-file-picker])').forEach(function(input){
+      input.setAttribute('data-vera-file-picker','true');
+      input.classList.add('vera-file-input-native');
+      input.setAttribute('aria-label','Choose File');
+      var picker=document.createElement('div');
+      picker.className='vera-file-picker';
+      var button=document.createElement('button');
+      button.type='button';
+      button.className='vera-file-picker-button';
+      button.textContent='Choose File';
+      var name=document.createElement('span');
+      name.className='vera-file-picker-name';
+      name.textContent='No file selected';
+      button.addEventListener('click',function(){input.click();});
+      input.addEventListener('change',function(){
+        name.textContent=input.files && input.files.length ? input.files[0].name : 'No file selected';
+      });
+      picker.appendChild(button);
+      picker.appendChild(name);
+      input.insertAdjacentElement('afterend',picker);
+    });
+  }
+  if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',installVeraEnglishFilePickers,{once:true});}
+  else{installVeraEnglishFilePickers();}
+})();
+</script></body></html>
