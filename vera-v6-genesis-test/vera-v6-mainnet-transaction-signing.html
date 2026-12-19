@@ -4,7 +4,7 @@
 *{box-sizing:border-box}body{margin:0;padding:20px 14px 44px}main{max-width:760px;margin:auto}
 h1{font-size:clamp(24px,6vw,34px);line-height:1.2;margin:0 0 10px}h2{font-size:1.14rem;margin:0 0 10px}
 p{line-height:1.55;color:#bac6d8}section{background:#142033;border:1px solid #2c405a;border-radius:12px;padding:16px;margin:16px 0}
-label{display:block;margin:12px 0 6px;font-weight:650}input,textarea,button{font:inherit;width:100%;padding:12px;color:inherit;background:#0b1525;border:1px solid #40536e;border-radius:8px}
+label{display:block;margin:12px 0 6px;font-weight:650}input,textarea,select,button{font:inherit;width:100%;padding:12px;color:inherit;background:#0b1525;border:1px solid #40536e;border-radius:8px}
 button{background:#2459a6;border:0;margin-top:12px;font-weight:700;cursor:pointer}button:disabled{opacity:.48;cursor:default}
 textarea{min-height:100px;resize:vertical}pre,.status{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:#0b1525;padding:12px;border-radius:8px;font-size:.85rem}
 pre:empty{display:none}.good{color:#a3efc6;border:1px solid #337851}.bad{color:#ffb6b6;border:1px solid #9d4242}
@@ -22,7 +22,7 @@ Amount: 0.01 USDC (10,000 base units)
 USDC: 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
 PaymentGate: 0x56Ade602180bA1e5AEbe87a7671196A830E56B69
 AnchorRegistry: 0x1d35c65452f66D5ed71969Ca87458F1901F708Ce</pre>
-<button id="switchNetwork">Connect / Switch to Base Mainnet</button><p id="networkStatus" class="status" role="status">Connect and verify chain ID 8453 before signing. No transaction will be sent.</p><button id="wallet" disabled>Check Wallet &amp; Sign EIP-712</button><p id="walletStatus" class="status" role="status">Open in the MetaMask in-app browser.</p><pre id="balances"></pre><pre id="deadline"></pre><p id="remaining"></p><details><summary>Signed Payload and wallet signature</summary><pre id="payload"></pre><pre id="walletSig"></pre></details></section>
+<button id="switchNetwork">Connect / Switch to Base Mainnet</button><p id="networkStatus" class="status" role="status">Connect and verify chain ID 8453 before signing. No transaction will be sent.</p><label for="signFormat">EIP-712 signing format</label><select id="signFormat"><option value="object">MetaMask current (object)</option><option value="json">MetaMask legacy (JSON string)</option></select><button id="wallet" disabled>Check Wallet &amp; Sign EIP-712</button><p id="walletStatus" class="status" role="status">Open in the MetaMask in-app browser.</p><pre id="balances"></pre><pre id="deadline"></pre><p id="remaining"></p><details><summary>Signed Payload and wallet signature</summary><pre id="payload"></pre><pre id="walletSig"></pre></details></section>
 <section><h2>2. ML-DSA-87 signing (local)</h2><p>Use the existing Mainnet backup and independently saved Root Public Key matching Render. Do not generate another Genesis. No backup or passphrase is exported.</p>
 <label for="backup">Mainnet Encrypted Key Backup JSON</label><input type="file" id="backup" accept=".json,application/json">
 <label for="root">Trusted Mainnet Root Public Key (Hex)</label><textarea id="root" autocomplete="off" spellcheck="false" autocapitalize="off"></textarea>
@@ -712,7 +712,7 @@ function recover(d,sig){
 
 let ready=false,busy=false,signed=null,output=null,version=0;
 const reset=()=>{version++;signed=null;output=null;$("hash").textContent="";$("remaining").textContent="";$("payload").textContent="";$("walletSig").textContent="";$("download").disabled=true;$("sign").disabled=true;$("deadline").textContent="";};
-function setBusy(b){busy=b;for(const id of ["registry","backup","expectedBuyer","root","pass","switchNetwork","wallet","sign"])$(id).disabled=b||(id==="wallet"&&!ready)||(id==="sign"&&(!ready||!signed));$("download").disabled=b||!output;}
+function setBusy(b){busy=b;for(const id of ["registry","backup","expectedBuyer","root","pass","switchNetwork","signFormat","wallet","sign"])$(id).disabled=b||(id==="wallet"&&!ready)||(id==="sign"&&(!ready||!signed));$("download").disabled=b||!output;}
 function requireReady(){demand(ready&&!busy,"Wait for local WASM initialization.");}
 const rpc=(method,params=[])=>{demand(window.ethereum&&typeof ethereum.request==="function","Open this page in the MetaMask in-app browser.");return ethereum.request({method,params});};
 async function chainID(){
@@ -778,7 +778,28 @@ $("wallet").onclick=async()=>{
  demand(confirm("Sign this EIP-712 authorization (not a transfer)?\n\n"+summary(p)),"Signing cancelled.");
  demand(await activeBuyer()===buyer&&version===v,"Wallet changed. Start again.");
  status("walletStatus","Review the EIP-712 message in MetaMask. No transaction is sent.");
- const sig=await rpc("eth_signTypedData_v4",[buyer,JSON.stringify(typedData(p))]);
+ // Keep canonical VERA payload strings intact; only adapt the RPC transport.
+ const accounts=await rpc("eth_accounts");
+ const signer=accounts?.[0];
+ demand(isAddress(signer)&&same(signer,buyer),"MetaMask no longer exposes the selected Buyer.");
+ demand(await chainID()===8453n&&version===v,"Wallet changed before signature.");
+ const walletData=typedData(p);
+ walletData.domain.chainId=8453; // MetaMask expects an integer in the EIP-712 domain.
+ demand(digest({...p,chainId:walletData.domain.chainId})===p.walletAuthorizationDigest,"Signing domain mismatch.");
+ const format=$("signFormat").value;
+ demand(format==="object"||format==="json","Choose a supported signature transport.");
+ let sig;
+ try{
+  sig=await rpc("eth_signTypedData_v4",[signer,format==="object"?walletData:JSON.stringify(walletData)]);
+ }catch(e){
+  const code=walletErrorCode(e);
+  const detail=e?.message||String(e);
+  if(code===4001)throw Error("Wallet signature cancelled.");
+  if(code===-32602||/must provide an Ethereum address|invalid parameters/i.test(detail)){
+   throw Error("MetaMask rejected the EIP-712 request: "+detail+" Reconnect this site with Base and the Buyer enabled under MetaMask Permissions. If necessary select the alternate EIP-712 format and retry; no signature was accepted.");
+  }
+  throw e;
+ }
  demand(version===v&&await activeBuyer()===buyer,"Wallet changed during signing.");
  demand(isSig(sig)&&recover(p.walletAuthorizationDigest,sig.toLowerCase())===buyer,"Wallet signature signer mismatch.");
  checkPayload(p);signed={registryText,registry,p,sig:sig.toLowerCase().replace(/^0x/,"")};
