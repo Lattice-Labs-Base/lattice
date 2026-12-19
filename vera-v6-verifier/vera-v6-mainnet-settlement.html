@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>VERA V6 Mainnet Settlement</title><style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#0b1220;color:#e7edf7}
+*{box-sizing:border-box}body{margin:0;padding:20px 14px 44px}main{max-width:760px;margin:auto}
+h1{font-size:clamp(24px,6vw,34px);line-height:1.2;margin:0 0 10px}h2{font-size:1.14rem;margin:0 0 10px}
+p{line-height:1.55;color:#bac6d8}section{background:#142033;border:1px solid #2c405a;border-radius:12px;padding:16px;margin:16px 0}
+label{display:block;margin:12px 0 6px;font-weight:650}input,textarea,select,button{font:inherit;width:100%;padding:12px;color:inherit;background:#0b1525;border:1px solid #40536e;border-radius:8px}
+button{background:#2459a6;border:0;margin-top:12px;font-weight:700;cursor:pointer}button:disabled{opacity:.48;cursor:default}
+textarea{min-height:100px;resize:vertical}pre,.status{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:#0b1525;padding:12px;border-radius:8px;font-size:.85rem}
+pre:empty{display:none}.good{color:#a3efc6;border:1px solid #337851}.bad{color:#ffb6b6;border:1px solid #9d4242}
+.notice{border-left:4px solid #ecb45b;padding-left:12px}a{color:#86baff;overflow-wrap:anywhere}.small{font-size:.85rem}
+nav{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}code{overflow-wrap:anywhere}input[type=file]{font-size:.9rem}
+.vera-file-input-native{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important;opacity:0!important}
+.vera-file-picker{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:6px 0 12px}.vera-file-picker button{width:auto;margin:0;background:#26364d}.vera-file-picker-name{overflow-wrap:anywhere;font-size:.85rem}
+
+section{margin:18px 0}.terms{display:grid;gap:6px} .amount{font-size:1.6rem;font-weight:750;color:#a3efc6}
+button.primary{background:#1d765c}button.pay{background:#a25c16}p.status{min-height:2.6rem}
+details{margin:8px 0}summary{cursor:pointer;color:#b5c7dd}.small{line-height:1.5}
+[hidden]{display:none!important}a[href]{display:inline-block}
+#status{position:sticky;top:8px;z-index:2;box-shadow:0 4px 14px #0006;max-height:160px;overflow:auto;margin:10px 0 16px}
+</style></head><body><main><h1>VERA V6 Mainnet Settlement</h1>
+<p><strong>Base Mainnet · Chain ID 8453</strong></p>
+<p class="notice">Real-value test payment. Only the specified Buyer, recipient, contracts and 0.01 native USDC are allowed. No automatic submission. This page never asks for private keys, backups or passphrases.</p>
+<div id="status" class="status" role="status" aria-live="polite">Select the Mainnet API response or connect to check wallet readiness. No transaction will be sent until you explicitly request one.</div>
+<section><h2>1. Review attestation</h2>
+<div class="terms"><span class="amount">0.01 USDC</span><span>Buyer: <code>0xc0926eD143c84B3D396Fe7403Ac87144598D23d0</code></span><span>Recipient: <code>0xdb8834Fd331f1a06491115BE7236742f7021AE9d</code></span></div>
+<label for="file">Mainnet Attestation Response JSON (HTTP 200)</label><input type="file" id="file" accept=".json,application/json">
+<p id="remaining" aria-live="off"></p><details open><summary>Attestation details</summary><pre id="details"></pre></details>
+<button id="connect">Connect / Switch to Base Mainnet</button><pre id="walletInfo"></pre>
+<button class="primary" id="check" disabled>Check On-chain State</button><pre id="checks"></pre>
+<p class="small">Local Verifier recovery and direct Mainnet contract checks replace manual anchor hash entry. This is not a new ML-DSA verification by the API. If the anchor is not confirmed yet, check again after the worker anchors it.</p>
+</section>
+<section><h2>2. Authorize and simulate</h2><p>Exact allowance: 0.01 USDC. Skip approval if it is already set. The approval and settlement each require a separate MetaMask confirmation if approval is needed.</p>
+<button id="approve" disabled>Approve 0.01 USDC</button>
+<button id="simulate" disabled>Simulate Settlement</button>
+<pre id="simulation"></pre>
+<button class="pay" id="settle" disabled>Settle 0.01 USDC</button>
+<p class="small">Send only if MetaMask shows the intended transaction on Base. Do not change the spending cap. If the deadline is too close, the page refuses to send. Simulation cannot guarantee a future receipt.</p></section>
+<section><h2>3. Transaction receipt</h2><pre id="journal"></pre>
+<a id="txlink" hidden target="_blank" rel="noopener noreferrer">Open pending transaction on BaseScan</a>
+<button id="receiptCheck" disabled>Check Transaction Receipt</button>
+<details><summary>Recover an unknown submission</summary><p class="small">If the wallet sent a transaction but no hash was returned, find its actual hash in MetaMask Activity. Enter it here to match the original request. Never resend an unresolved transaction.</p>
+<label for="knownHash">Known transaction hash</label><input id="knownHash" placeholder="0x…" spellcheck="false" autocapitalize="off" autocomplete="off" disabled><button id="recoverHash" disabled>Match Existing Transaction</button></details>
+<pre id="receipt"></pre><a id="resultLink" hidden target="_blank" rel="noopener noreferrer">View confirmed transaction on BaseScan</a>
+<button id="save" disabled>Save Receipt JSON</button></section>
+<p class="small">Do not clear this site's browser data or use another tab while a transaction is unresolved. If submission cannot be matched, reconcile the on-chain state before doing anything else.</p>
+<nav><a href="../vera-v6-genesis-test/vera-v6-mainnet-transaction-signing.html">Transaction Signing</a><a href="../vera-v6-genesis-test/vera-v6-mainnet-api-submit.html">API Submission</a><a href="vera-v6-mainnet-verifier.html">Public Verifier</a></nav>
+</main><script>"use strict";
+const C=Object.freeze({chain:"8453",gate:"0x56ade602180ba1e5aebe87a7671196a830e56b69",registry:"0x1d35c65452f66d5ed71969ca87458f1901f708ce",merchant:"0xdb8834fd331f1a06491115be7236742f7021ae9d",asset:"0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",buyer:"0xc0926ed143c84b3d396fe7403ac87144598d23d0",verifier:"0x1a1b20eea35d40b823928c6f67e23ddaad8beb0e",anchorer:"0x9b96d749eaf16c978a6ab0a05e4c725be0ff9174",amount:"10000",keyId:"vera-mainnet-genesis-1",api:"https://vera-v6-mainnet-api.onrender.com"});
+const $=id=>document.getElementById(id);
+const now=()=>Math.floor(Date.now()/1000);
+const same=(a,b)=>typeof a==="string"&&typeof b==="string"&&a.toLowerCase()===b.toLowerCase();
+const isAddress=x=>typeof x==="string"&&/^0x[0-9a-f]{40}$/i.test(x)&&!/^0x0{40}$/i.test(x);
+const isHash=x=>typeof x==="string"&&/^0x[0-9a-f]{64}$/i.test(x);
+const isDecimal=x=>typeof x==="string"&&/^(0|[1-9][0-9]*)$/.test(x)&&BigInt(x)<1n<<64n;
+const isSig=x=>typeof x==="string"&&/^(?:0x)?[0-9a-f]{130}$/i.test(x);
+const isML=x=>typeof x==="string"&&/^[0-9a-f]{9254}$/i.test(x);
+function demand(ok,msg){if(!ok)throw Error(msg);}
+const exactKeys=(obj,keys)=>obj!==null&&typeof obj==="object"&&!Array.isArray(obj)&&Object.keys(obj).sort().join(",")===keys.slice().sort().join(",");
+function status(id,msg,type=""){$(id).textContent=msg;$(id).className="status "+type;}
+async function readFile(id,max){const f=$(id).files?.[0];demand(f&&f.size>0&&f.size<=max,"Select a JSON file of valid size.");return await f.text();}
+function download(name,data){const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+const payloadKeys=["protocolVersion","algorithm","requestId","orderId","chainId","buyer","merchant","paymentContract","assetAddress","amount","recipient","calldataHash","nonce","deadline","publicKeyId","walletAuthorizationDigest"];
+function checkPayload(p,live=true){
+ demand(p&&Object.keys(p).sort().join(",")===payloadKeys.slice().sort().join(",")&&payloadKeys.every(k=>typeof p[k]==="string"),"Invalid TransactionPayload fields.");
+ demand(p.protocolVersion==="6.0.0"&&p.algorithm==="ML-DSA-87"&&p.chainId===C.chain,"Wrong VERA version or network; Base Mainnet only.");
+ demand(same(p.paymentContract,C.gate)&&same(p.merchant,C.merchant)&&same(p.recipient,C.merchant)&&same(p.assetAddress,C.asset)&&p.amount===C.amount,"Payment terms do not match the Mainnet trial.");
+ demand(isAddress(p.buyer)&&[p.buyer,p.merchant,p.recipient,p.paymentContract,p.assetAddress,p.calldataHash,p.walletAuthorizationDigest].every(v=>v===v.toLowerCase()),"Invalid address or noncanonical hex.");
+ demand(isHash(p.calldataHash)&&isHash(p.walletAuthorizationDigest)&&isDecimal(p.nonce)&&isDecimal(p.deadline)&&[p.requestId,p.orderId,p.publicKeyId].every(v=>/^[A-Za-z0-9._:-]{1,128}$/.test(v)),"Invalid payload data.");
+ demand(p.publicKeyId===C.keyId,"Wrong Mainnet Genesis Key ID.");
+ if(live)demand(BigInt(p.deadline)>BigInt(now()),"Payload expired. Sign a fresh payload; do not change the signed deadline.");
+ return p;
+}
+function checkRegistry(r){
+ demand(r&&Array.isArray(r.records)&&r.records.length===1&&r.head?.Head?.KeyID===C.keyId&&r.head.Head.Sequence==="1","Select the Mainnet Genesis Registry (vera-mainnet-genesis-1), not Sepolia.");
+ const rec=r.records[0]?.record,h=r.head.Head;
+ demand(exactKeys(r.head,["Head","AuthoritySignatureHex"])&&exactKeys(h,["RegistryVersion","Sequence","KeyID","RecordHash","IssuedAt","ExpiresAt"])&&exactKeys(r.records[0],["record","authoritySignatureHex"])&&exactKeys(rec,["registryVersion","algorithm","keyId","publicKeyHex","status","sequence","issuedAt","notBefore","expiresAt","previousRecordHash"]),"Unexpected Genesis fields. Use the public Registry JSON only.");
+ demand(rec?.keyId===C.keyId&&rec.algorithm==="ML-DSA-87"&&rec.sequence==="1"&&rec.status==="active","Invalid Genesis record.");
+ demand(isDecimal(rec.notBefore)&&isDecimal(rec.expiresAt)&&isDecimal(h.IssuedAt)&&isDecimal(h.ExpiresAt)&&BigInt(rec.notBefore)<=BigInt(now())&&BigInt(h.IssuedAt)<=BigInt(now())&&BigInt(rec.expiresAt)>BigInt(now())&&BigInt(h.ExpiresAt)>BigInt(now()),"Genesis Registry is not currently valid.");
+ demand(isML(r.records[0].authoritySignatureHex)&&isML(r.head.AuthoritySignatureHex)&&/^[0-9a-f]{5184}$/i.test(rec.publicKeyHex),"Invalid registry signature/key encoding.");
+ return r;
+}
+function summary(p){return "Buyer: "+p.buyer+"\nRecipient: "+p.recipient+"\nToken: "+p.assetAddress+"\nAmount: 0.01 USDC ("+p.amount+" units)\nPaymentGate: "+p.paymentContract+"\nChain ID: "+p.chainId+"\nKey ID: "+p.publicKeyId+"\nRequest ID: "+p.requestId+"\nNonce: "+p.nonce+"\nDeadline: "+new Date(Number(p.deadline)*1000).toISOString();}
+async function payloadHash(p){const canonical=JSON.stringify(Object.fromEntries(Object.keys(p).sort().map(k=>[k,p[k]])));return "0x"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonical))),v=>v.toString(16).padStart(2,"0")).join("");}
+function checkAttestation(source){
+ demand(source?.valid===true&&source.protocolVersion==="6.0.0"&&source.algorithm==="ML-DSA-87"&&source.keyId===C.keyId&&source.registrySequence==="1","Select a successful Mainnet API response JSON.");
+ const i=source.attestation,a=i?.attestation;
+ demand(exactKeys(a,["attestationId","payloadHash","calldataHash","walletAuthorizationDigest","keyIdHash","requestIdHash","buyer","merchant","assetAddress","recipient","amount","nonce","registrySequence","issuedAt","deadline","anchorRegistry"]),"Unexpected attestation fields.");
+ demand(i&&a&&isSig(i.verifierSignature)&&isHash(i.attestationDigest)&&isHash(i.payloadHash)&&same(i.payloadHash,a.payloadHash)&&a.registrySequence==="1","Invalid attestation response.");
+ demand(same(a.anchorRegistry,C.registry)&&same(a.merchant,C.merchant)&&same(a.recipient,C.merchant)&&same(a.assetAddress,C.asset)&&a.amount===C.amount&&isAddress(a.buyer),"Attestation does not match the Mainnet trial.");
+ demand([a.attestationId,a.payloadHash,a.calldataHash,a.walletAuthorizationDigest,a.keyIdHash,a.requestIdHash].every(isHash)&&[a.deadline,a.nonce,a.issuedAt].every(isDecimal)&&i.expiration===a.deadline,"Invalid attestation fields.");
+ return i;
+}
+
+// Fixed Ethereum Keccak-256 and VERA WalletAuthorization encoding.
+// All operands are public. No private ECDSA signing is performed here.
+const hex = b => Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
+function bytes(s){s=s.replace(/^0x/i,'');if(s.length%2||!/^[0-9a-f]*$/i.test(s))throw Error('Invalid hex');return Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));}
+const word = x => BigInt(x).toString(16).padStart(64,'0');
+const utf = s => new TextEncoder().encode(s);
+const rot = (x,n) => ((x<<BigInt(n))|(x>>BigInt(64-n)))&((1n<<64n)-1n);
+const RC = ['0000000000000001','0000000000008082','800000000000808a','8000000080008000','000000000000808b','0000000080000001','8000000080008081','8000000000008009','000000000000008a','0000000000000088','0000000080008009','000000008000000a','000000008000808b','800000000000008b','8000000000008089','8000000000008003','8000000000008002','8000000000000080','000000000000800a','800000008000000a','8000000080008081','8000000000008080','0000000080000001','8000000080008008'].map(x=>BigInt('0x'+x));
+const R = [0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14];
+function keccak(input){
+ const rate=136, n=Math.ceil((input.length+1)/rate)*rate, b=new Uint8Array(n), a=Array(25).fill(0n);b.set(input);b[input.length]^=1;b[n-1]^=128;
+ for(let off=0;off<n;off+=rate){
+  for(let i=0;i<rate;i++)a[i>>3]^=BigInt(b[off+i])<<BigInt((i%8)*8);
+  for(const rc of RC){
+   const c=Array.from({length:5},(_,x)=>a[x]^a[x+5]^a[x+10]^a[x+15]^a[x+20]);
+   const d=c.map((_,x)=>c[(x+4)%5]^rot(c[(x+1)%5],1));const t=Array(25);
+   for(let y=0;y<5;y++)for(let x=0;x<5;x++){const i=x+5*y;a[i]^=d[x];t[y+5*((2*x+3*y)%5)]=rot(a[i],R[i]);}
+   for(let y=0;y<5;y++)for(let x=0;x<5;x++)a[x+5*y]=t[x+5*y]^((~t[(x+1)%5+5*y])&t[(x+2)%5+5*y]);
+   a[0]^=rc;
+  }
+ }
+ return '0x'+hex(Uint8Array.from({length:32},(_,i)=>Number((a[i>>3]>>BigInt((i%8)*8))&255n)));
+}
+const hashText=s=>keccak(utf(s)).slice(2);
+const domainFields=[['name','string'],['version','string'],['chainId','uint256'],['verifyingContract','address']];
+const messageFields=[['requestId','string'],['orderId','string'],['buyer','address'],['merchant','address'],['paymentContract','address'],['assetAddress','address'],['amount','uint256'],['recipient','address'],['calldataHash','bytes32'],['nonce','uint256'],['deadline','uint256']];
+const fieldTypes=fields=>fields.map(([name,type])=>({name,type}));
+function typedData(p){return {types:{EIP712Domain:fieldTypes(domainFields),VERAWalletAuthorization:fieldTypes(messageFields)},primaryType:'VERAWalletAuthorization',domain:{name:'VERA_V6',version:'1',chainId:p.chainId,verifyingContract:p.paymentContract},message:Object.fromEntries(messageFields.map(([name])=>[name,p[name]]))};}
+function structHash(name,fields,msg){
+ const type=name+'('+fields.map(([n,t])=>t+' '+n).join(',')+')';
+ return keccak(bytes(hashText(type)+fields.map(([n,t])=>t==='string'?hashText(msg[n]):t==='bytes32'?msg[n].slice(2):word(msg[n])).join(''))).slice(2);
+}
+function digest(p){const td=typedData(p);return keccak(bytes('1901'+structHash('EIP712Domain',domainFields,td.domain)+structHash(td.primaryType,messageFields,td.message)));}
+function transferHash(buyer,recipient,amount){return keccak(bytes('23b872dd'+word(buyer)+word(recipient)+word(amount)));}
+// Recover an Ethereum address from a public ECDSA signature. Reject noncanonical signatures.
+const FP=0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+const FN=0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const G=[0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n];
+const mod=(a,m)=>(a%m+m)%m;
+function pow(a,b,m){let r=1n;for(a=mod(a,m);b;b>>=1n,a=a*a%m)if(b&1n)r=r*a%m;return r;}
+function inv(a,m){a=mod(a,m);if(!a)throw Error('Invalid inverse');let b=m,x=1n,y=0n;while(b){const q=a/b;[a,b]=[b,a%b];[x,y]=[y,x-q*y];}if(a!==1n)throw Error('Invalid inverse');return mod(x,m);}
+function add(A,B){if(!A)return B;if(!B)return A;const [x,y]=A,[u,v]=B;if(x===u&&mod(y+v,FP)===0n)return null;const l=mod((x===u?3n*x*x:v-y)*inv(x===u?2n*y:u-x,FP),FP);const X=mod(l*l-x-u,FP);return [X,mod(l*(x-X)-y,FP)];}
+function mul(k,A){let out=null;for(;k;k>>=1n,A=add(A,A))if(k&1n)out=add(out,A);return out;}
+function recover(d,sig){
+ if(!/^0x[0-9a-f]{130}$/i.test(sig))throw Error('Wallet signature must be 65 bytes');
+ const r=BigInt('0x'+sig.slice(2,66)),s=BigInt('0x'+sig.slice(66,130));let v=parseInt(sig.slice(130),16);if(v===27||v===28)v-=27;
+ if(r<=0n||r>=FN||s<=0n||s>FN/2n||!(v===0||v===1))throw Error('Invalid canonical wallet signature');
+ const rhs=mod(r*r*r+7n,FP);let y=pow(rhs,(FP+1n)/4n,FP);if(y*y%FP!==rhs)throw Error('Invalid recovery point');if(Number(y&1n)!==v)y=FP-y;
+ const Q=mul(inv(r,FN),add(mul(s,[r,y]),mul(mod(-BigInt(d),FN),G)));
+ if(!Q)throw Error('Invalid recovered signer');return '0x'+keccak(bytes(word(Q[0])+word(Q[1]))).slice(-40);
+}
+
+// Standalone Base Mainnet trial. No keys, no external JS, no API submissions.
+// The browser never sends a transaction except from an explicit button click.
+const AF=[['attestationId','bytes32'],['payloadHash','bytes32'],['calldataHash','bytes32'],['walletAuthorizationDigest','bytes32'],['keyIdHash','bytes32'],['requestIdHash','bytes32'],['buyer','address'],['merchant','address'],['assetAddress','address'],['recipient','address'],['amount','uint256'],['nonce','uint256'],['registrySequence','uint64'],['issuedAt','uint64'],['deadline','uint64'],['anchorRegistry','address']];
+const dHash=structHash('EIP712Domain',domainFields,{name:'VERA_ATTESTATION',version:'1',chainId:C.chain,verifyingContract:C.gate});
+const selector=s=>hashText(s).slice(0,8);
+const txData=(name,...args)=>'0x'+selector(name)+args.map(word).join('');
+const tup=a=>AF.map(([n,t])=>t==='bytes32'?a[n].slice(2).toLowerCase():word(a[n])).join('');
+const settleSelector=selector('settle(('+AF.map(x=>x[1]).join(',')+'),bytes)');
+const approvalData=txData('approve(address,uint256)',C.gate,C.amount);
+const eventSettled='0x'+hashText('PaymentSettled(bytes32,bytes32,address,address,address,address,uint256,uint256)');
+const eventTransfer='0x'+hashText('Transfer(address,address,uint256)');
+const eventApproval='0x'+hashText('Approval(address,address,uint256)');
+const addressTopic=a=>'0x'+word(a);
+const JOURNAL='vera-v6-mainnet-settlement-v1:'+C.buyer;
+const MARGIN=90;
+let item=null, busy=false, checked=null, sim=null, proof=null, generation=0;
+function decode(source){
+ const i=checkAttestation(source),a=i.attestation;
+ demand(same(a.buyer,C.buyer),'Wrong Buyer for this trial.');
+ demand(BigInt(a.issuedAt)>0n&&BigInt(a.deadline)>BigInt(a.issuedAt)&&BigInt(a.nonce)>0n,'Invalid attestation times or nonce.');
+ demand(AF.filter(x=>x[1]==='bytes32').every(([k])=>!/^0x0{64}$/i.test(a[k])),'Zero attestation field.');
+ demand(same(a.keyIdHash,'0x'+hashText(C.keyId)),'Key ID hash mismatch.');
+ demand(same(a.calldataHash,transferHash(a.buyer,a.recipient,a.amount)),'Transfer calldata hash mismatch.');
+ const id=keccak(bytes(a.payloadHash.slice(2)+a.walletAuthorizationDigest.slice(2)+word(a.buyer)+word(a.nonce)+word(C.chain)+word(C.gate)));
+ demand(same(id,a.attestationId),'Attestation ID mismatch.');
+ const dig=keccak(bytes('1901'+dHash+structHash('VERAAttestation',AF,a)));
+ demand(same(dig,i.attestationDigest),'Attestation digest mismatch.');
+ const sig='0x'+i.verifierSignature.replace(/^0x/i,'').toLowerCase();
+ demand(/(?:1b|1c)$/.test(sig)&&same(recover(dig,sig),C.verifier),'Invalid or unexpected Verifier signature.');
+ const encoded='0x'+settleSelector+tup(a)+word(17*32)+word(65)+sig.slice(2).padEnd(192,'0');
+ return Object.freeze({a:Object.freeze({...a}),digest:dig,sig,data:encoded});
+}
+const rpc=(method,params=[])=>{demand(window.ethereum&&typeof window.ethereum.request==='function','Open this page in the MetaMask in-app browser.');return window.ethereum.request({method,params});};
+function quantity(x){demand(typeof x==='string'&&/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(x),'Invalid RPC quantity.');return BigInt(x);}
+const qty=x=>'0x'+BigInt(x).toString(16);
+async function requireWallet(){
+ demand(quantity(await rpc('eth_chainId'))===8453n,'Switch MetaMask to Base Mainnet (8453).');
+ const a=(await rpc('eth_accounts'))?.[0];
+ demand(same(a,C.buyer),'Connect the specified Buyer account.');
+ demand(quantity(await rpc('eth_chainId'))===8453n,'Network changed.');
+ return a;
+}
+async function connect(){
+ await rpc('eth_requestAccounts');
+ if(quantity(await rpc('eth_chainId'))!==8453n){
+  // Base is already configured in the user's wallet. Never add an arbitrary RPC.
+  await rpc('wallet_switchEthereumChain',[{chainId:'0x2105'}]);
+  for(let k=0;k<8&&quantity(await rpc('eth_chainId'))!==8453n;k++)await new Promise(r=>setTimeout(r,250));
+ }
+ return requireWallet();
+}
+async function call(to,data,tag='latest',from=C.buyer,words=1){
+ const out=await rpc('eth_call',[{to,from,data,value:'0x0'},tag]);
+ demand(typeof out==='string'&&new RegExp('^0x[0-9a-f]{'+(words*64)+'}$','i').test(out),'Unexpected contract return for '+data.slice(0,10));
+ return out.toLowerCase();
+}
+async function boolCall(to,data,tag='latest'){
+ const v=BigInt(await call(to,data,tag));demand(v===0n||v===1n,'Invalid bool result.');return v===1n;
+}
+async function block(tag='latest'){
+ const b=await rpc('eth_getBlockByNumber',[tag,false]);
+ demand(b&&isHash(b.hash),'Missing block.');quantity(b.timestamp);quantity(b.number);return b;
+}
+function fresh(i,ts,margin=MARGIN){
+ demand(i&&BigInt(i.a.issuedAt)<=ts,'Attestation not yet valid on chain.');
+ const end=BigInt(i.a.deadline),t=BigInt(now())>ts?BigInt(now()):ts;
+ demand(end-t>BigInt(margin),'Expired or less than '+margin+' seconds left. Sign a fresh request using the existing Genesis.');
+}
+const amount=BigInt(C.amount);
+function units(n,d){const x=n.toString().padStart(d+1,'0');return x.slice(0,-d)+'.'+(x.slice(-d).replace(/0+$/,'')||'0');}
+function txFor(kind,i=item){return {from:C.buyer,to:kind==='approve'?C.asset:C.gate,value:'0x0',data:kind==='approve'?approvalData:i.data};}
+function readJournal(){
+ const raw=localStorage.getItem(JOURNAL);
+ if(!raw)return null;
+ const j=JSON.parse(raw);
+ demand(j&&['approve','settle'].includes(j.kind)&&isHash(j.digest)&&typeof j.data==='string'&&/^0x[0-9a-f]+$/i.test(j.data)&&(j.hash===null||isHash(j.hash)),'Invalid transaction journal; inspect BaseScan before proceeding.');
+ return j;
+}
+function writeJournal(j){localStorage.setItem(JOURNAL,JSON.stringify(j));demand(JSON.stringify(readJournal())===JSON.stringify(j),'Could not persist transaction journal.');}
+function removeJournal(){localStorage.removeItem(JOURNAL);demand(readJournal()===null,'Could not clear transaction journal.');}
+function showJournal(){
+ const a=$('journal'),link=$('txlink');link.hidden=true;
+ try{const j=readJournal();if(!j){a.textContent='No unresolved transaction recorded on this device.';return null;}
+ a.textContent=(j.kind==='approve'?'Approval':'Settlement')+' — '+(j.hash||'submission outcome unknown; do not resend')+'\nAttestation: '+j.digest;
+ if(j.hash){link.href='https://basescan.org/tx/'+j.hash;link.hidden=false;}return j;
+ }catch(e){a.textContent='Journal unavailable: '+e.message;return {error:true};}
+}
+function clearChecks(){checked=null;sim=null;proof=null;$('checks').textContent='';$('simulation').textContent='';$('receipt').textContent='';}
+function render(){
+ const j=showJournal(),live=item&&BigInt(item.a.deadline)-BigInt(now())>BigInt(MARGIN);
+ $('file').disabled=busy;$('connect').disabled=busy;$('check').disabled=busy||!item||!!j;
+ $('approve').disabled=busy||!live||!!j||!checked||checked.allowance!==0n;
+ $('simulate').disabled=busy||!live||!!j||!checked||checked.allowance!==amount;
+ $('settle').disabled=busy||!live||!!j||!sim||sim.digest!==item?.digest||now()-sim.at>60;
+ $('receiptCheck').disabled=busy||!j||j.error||!j.hash;
+ $('recoverHash').disabled=busy||!j||j.error||!!j.hash;$('knownHash').disabled=busy||!j||j.error||!!j.hash;
+ $('save').disabled=busy||!proof;
+ $('remaining').textContent=item?(live?'Time remaining: '+Math.max(0,Number(item.a.deadline)-now())+' seconds':'Expired / insufficient time to send. No transaction enabled.'):'';
+}
+async function action(fn){
+ if(busy)return;
+ busy=true;render();
+ try{await fn();}
+ catch(e){checked=null;sim=null;status('status',e?.message||String(e),'bad');}
+ finally{busy=false;render();}
+}
+async function walletReadiness(){
+ await requireWallet();
+ const b=await block(),tag=b.number;
+ const [bal,allowance,dec,reg,dom,eth]=await Promise.all([
+ call(C.asset,txData('balanceOf(address)',C.buyer),tag),call(C.asset,txData('allowance(address,address)',C.buyer,C.gate),tag),
+ call(C.asset,txData('decimals()'),tag),call(C.gate,txData('anchorRegistry()'),tag),call(C.gate,txData('domainSeparator()'),tag),rpc('eth_getBalance',[C.buyer,tag])]);
+ demand(BigInt(dec)===6n&&BigInt(reg)===BigInt(C.registry)&&same(dom,'0x'+dHash),'Wallet network or contract identity mismatch.');
+ await requireWallet();const al=BigInt(allowance);
+ $('walletInfo').textContent=['USDC balance: '+units(BigInt(bal),6),'ETH balance: '+units(quantity(eth),18),'Allowance: '+units(al,6)+' USDC',al===0n?'Exact approval will be required.':al===amount?'Existing exact allowance; approval can be skipped.':'Unexpected allowance; manage separately before any payment.'].join('\n');
+ demand(BigInt(bal)>=amount&&quantity(eth)>0n,'Insufficient USDC or ETH. No transaction requested.');
+ demand(al===0n||al===amount,'Existing allowance is neither zero nor exactly 0.01 USDC.');
+}
+async function verifyState(i){
+ demand(i&&item===i,'Load a valid Attestation JSON.');
+ const epoch=generation;
+ await requireWallet();
+ const b=await block(),n=quantity(b.number),ts=quantity(b.timestamp);
+ fresh(i,ts);demand(n>1n,'Invalid block number.');
+ const t=qty(n),confirmed=qty(n-1n);
+ const [gateCode,registryCode,tokenCode,reg,dom,digestOnChain,allowed,revoked,anchored,anchoredBefore,record,used,consumed,bal,allowance,dec,eth]=await Promise.all([
+ rpc('eth_getCode',[C.gate,t]),rpc('eth_getCode',[C.registry,t]),rpc('eth_getCode',[C.asset,t]),
+ call(C.gate,txData('anchorRegistry()'),t),call(C.gate,txData('domainSeparator()'),t),
+ call(C.gate,'0x'+selector('hashAttestation(('+AF.map(x=>x[1]).join(',')+'))')+tup(i.a),t),
+ boolCall(C.gate,txData('authorizedVerifiers(address)',C.verifier),t),boolCall(C.gate,txData('revokedVerifiers(address)',C.verifier),t),
+ boolCall(C.registry,txData('isAnchored(bytes32,bytes32)',i.digest,i.a.payloadHash),t),
+ boolCall(C.registry,txData('isAnchored(bytes32,bytes32)',i.digest,i.a.payloadHash),confirmed),
+ call(C.registry,txData('getAnchor(bytes32)',i.digest),t,C.buyer,4),
+ boolCall(C.gate,txData('usedAttestations(bytes32)',i.digest),t),boolCall(C.gate,txData('consumedNonces(address,uint256)',C.buyer,i.a.nonce),t),
+ call(C.asset,txData('balanceOf(address)',C.buyer),t),call(C.asset,txData('allowance(address,address)',C.buyer,C.gate),t),
+ call(C.asset,txData('decimals()'),t),rpc('eth_getBalance',[C.buyer,t])
+ ]);
+ const r=record.slice(2).match(/.{64}/g);
+ demand([gateCode,registryCode,tokenCode].every(x=>typeof x==='string'&&/^0x(?:[0-9a-f]{2})+$/i.test(x)),'A required Mainnet contract has no code.');
+ demand(BigInt(reg)===BigInt(C.registry)&&same(dom,'0x'+dHash)&&same(digestOnChain,i.digest),'PaymentGate registry/domain/digest mismatch.');
+ demand(allowed&&!revoked,'Verifier unauthorized or revoked.');
+ demand(anchored&&anchoredBefore&&same('0x'+r[0],i.a.payloadHash)&&BigInt('0x'+r[2])===BigInt(C.anchorer)&&BigInt('0x'+r[3])===1n&&BigInt('0x'+r[1])>=BigInt(i.a.issuedAt)&&BigInt('0x'+r[1])<=ts,'Anchor missing, mismatched, or not yet present at the preceding block. Wait and Check again.');
+ demand(!used&&!consumed,'Attestation or nonce already used. Do not send again.');
+ demand(BigInt(dec)===6n,'USDC decimals mismatch.');
+ demand(BigInt(bal)>=amount,'Insufficient USDC.');
+ demand(quantity(eth)>0n,'No native ETH for transaction fees.');
+ const al=BigInt(allowance);
+ demand(al===0n||al===amount,'Existing allowance is neither zero nor exactly 0.01 USDC. Manage the existing allowance separately; this page will not overwrite it.');
+ demand(same((await block(t)).hash,b.hash),'Block identity changed; retry the read-only check.');
+ await requireWallet();demand(epoch===generation&&item===i,'Wallet or file changed.');fresh(i,ts);
+ const x={allowance:al,balance:BigInt(bal),eth:quantity(eth),block:n,anchorTime:BigInt('0x'+r[1])};
+ $('checks').textContent='PASS — Base Mainnet / Buyer / contracts\nPASS — Verifier signature, authorization and digest\nPASS — matching anchor present at latest and preceding block (2+ block inclusions)\nPASS — nonce and attestation unused\nUSDC balance: '+units(x.balance,6)+'\nETH balance: '+units(x.eth,18)+'\nAllowance: '+units(x.allowance,6)+' USDC\nChecked at block '+x.block;
+ return x;
+}
+async function estimate(kind,i){
+ const tx=txFor(kind,i),out=await call(tx.to,tx.data,'latest',C.buyer);
+ demand(kind==='approve'?BigInt(out)===1n:same(out,i.digest),'Simulation returned unexpected result.');
+ const gas=quantity(await rpc('eth_estimateGas',[tx])),price=quantity(await rpc('eth_gasPrice')),balance=quantity(await rpc('eth_getBalance',[C.buyer,'latest']));
+ demand(gas>0n&&price>0n&&balance>=gas*price,'Insufficient ETH for estimated L2 gas.');
+ return {gas,price,cost:gas*price,tx};
+}
+function gasText(e){return 'Estimated gas: '+e.gas+'\nApproximate L2 execution fee: '+units(e.cost,18)+' ETH\nL1 data fee / other network fees are not included. Check the total in MetaMask.';}
+async function send(kind){
+ const i=item,epoch=generation;demand(i,'Select an attestation.');
+ demand(!readJournal(),'Resolve the previous transaction first.');
+ checked=await verifyState(i);
+ demand(kind==='approve'?checked.allowance===0n:checked.allowance===amount,'Allowance changed; check again.');
+ const e=await estimate(kind,i);
+ $('simulation').textContent='PASS — '+(kind==='approve'?'approve':'settle')+' eth_call and estimateGas\n'+gasText(e);
+ const msg=kind==='approve'?'Approve exactly 0.01 USDC to the VERA PaymentGate?':'Send a real 0.01 USDC payment to the fixed recipient via VERA PaymentGate?';
+ demand(confirm(msg+'\n\nBuyer: '+C.buyer+'\n'+(kind==='approve'?'Spender: '+C.gate:'Recipient: '+C.merchant)+'\n'+gasText(e)+'\n\nMetaMask confirmation is still required.'),'Cancelled. No transaction requested.');
+ // Repeat state and simulation after the user pauses at the review dialog.
+ checked=await verifyState(i);demand(kind==='approve'?checked.allowance===0n:checked.allowance===amount,'Allowance changed.');
+ await estimate(kind,i);await requireWallet();fresh(i,quantity((await block()).timestamp));await requireWallet();
+ demand(epoch===generation&&item===i&&!readJournal(),'Wallet, file or transaction journal changed.');
+ const j={kind,digest:i.digest,data:e.tx.data,hash:null,nonce:i.a.nonce,createdAt:now()};
+ writeJournal(j);checked=null;sim=null;proof=null;$('receipt').textContent='';$('resultLink').hidden=true;
+ status('status','Review the real transaction in MetaMask. Do not change recipient, amount, network or spending cap.');
+ let h;
+ try{h=await rpc('eth_sendTransaction',[e.tx]);}
+ catch(err){
+  // Only a definite rejection is safe to clear. Any unknown transport outcome stays locked.
+  if(Number(err?.code)===4001){removeJournal();throw Error('MetaMask rejected the request. No automatic retry.');}
+  throw Error('Transaction submission outcome unknown. Inspect MetaMask Activity and BaseScan; do not resend. '+(err?.message||''));
+ }
+ demand(isHash(h),'No valid transaction hash returned. Do not resend.');
+ writeJournal({...j,hash:h});
+ status('status','Submitted only — not yet confirmed. Press Check Transaction Receipt after confirmation.','good');
+}
+function topicsEqual(log,arr){return Array.isArray(log.topics)&&log.topics.length===arr.length&&arr.every((v,k)=>same(v,log.topics[k]));}
+async function receiptCheck(){
+ const j=readJournal();demand(j&&j.hash,'No known transaction hash. Inspect wallet activity.');
+ const epoch=generation;await requireWallet();
+ const [r,tx,b]=await Promise.all([rpc('eth_getTransactionReceipt',[j.hash]),rpc('eth_getTransactionByHash',[j.hash]),block()]);
+ if(!r){status('status','Receipt not available yet. Wait and check receipt again; do not resend.');return;}
+ demand(tx&&same(r.transactionHash,j.hash)&&same(tx.hash,j.hash)&&same(tx.from,C.buyer)&&same(r.from,C.buyer)&&same(tx.to,j.kind==='approve'?C.asset:C.gate)&&same(r.to,tx.to)&&same(tx.input,j.data)&&quantity(tx.value)===0n,'Receipt or transaction does not match the original request. Do not resend.');
+ demand(same(tx.blockHash,r.blockHash)&&same((await block(r.blockNumber)).hash,r.blockHash),'Receipt block identity mismatch.');
+ const confirmations=quantity(b.number)-quantity(r.blockNumber)+1n;
+ if(confirmations<2n){status('status','Receipt found. Waiting for at least 2 block confirmations.');return;}
+ await requireWallet();demand(epoch===generation,'Wallet changed.');
+ const st=quantity(r.status);demand(st===0n||st===1n,'Unknown receipt status.');
+ if(st===0n){removeJournal();clearChecks();status('status','Transaction reverted on chain. Gas may have been spent. No automatic retry. Check current state again.','bad');return;}
+ demand(Array.isArray(r.logs),'Missing receipt logs.');
+ if(j.kind==='approve'){
+  demand(r.logs.some(l=>same(l.address,C.asset)&&topicsEqual(l,[eventApproval,addressTopic(C.buyer),addressTopic(C.gate)])&&same(l.data,'0x'+word(amount))),'Exact approval event missing.');
+  demand(BigInt(await call(C.asset,txData('allowance(address,address)',C.buyer,C.gate)))===amount,'Current allowance is not exactly 0.01 USDC. Inspect chain state.');
+ }else{
+  // Validate the original attestation even after deadline so old receipts remain inspectable.
+  demand(item&&same(item.digest,j.digest)&&same(item.data,j.data),'Reload the original Attestation JSON to verify this settlement receipt.');
+  const i=item;
+  demand(r.logs.some(l=>same(l.address,C.gate)&&topicsEqual(l,[eventSettled,i.digest,i.a.payloadHash,addressTopic(C.buyer)])&&same(l.data,'0x'+word(C.merchant)+word(C.asset)+word(C.merchant)+word(amount)+word(i.a.nonce))),'Matching PaymentSettled event missing.');
+  demand(r.logs.some(l=>same(l.address,C.asset)&&topicsEqual(l,[eventTransfer,addressTopic(C.buyer),addressTopic(C.merchant)])&&same(l.data,'0x'+word(amount))),'Matching USDC Transfer event missing.');
+  demand(await boolCall(C.gate,txData('usedAttestations(bytes32)',i.digest))&&await boolCall(C.gate,txData('consumedNonces(address,uint256)',C.buyer,i.a.nonce)),'Replay state not confirmed.');
+ }
+ await requireWallet();demand(epoch===generation,'Wallet changed.');
+ removeJournal();clearChecks();
+ proof={chainId:C.chain,kind:j.kind,attestationDigest:j.digest,transactionHash:j.hash,confirmations:confirmations.toString(),receipt:r};
+ $('receipt').textContent=(j.kind==='approve'?'PASS — 0.01 USDC allowance confirmed. Check current state again and simulate settlement.':'PASS — 0.01 USDC settlement verified on chain. PaymentSettled + USDC Transfer + replay state confirmed.')+'\nTransaction: '+j.hash+'\nBlock: '+quantity(r.blockNumber)+'\nConfirmations: '+confirmations+'\nL2 execution fee: '+units(quantity(r.gasUsed)*quantity(r.effectiveGasPrice),18)+' ETH'+(r.l1Fee?'\nL1 fee: '+units(quantity(r.l1Fee),18)+' ETH':'\nL1 fee: not reported in receipt')+(r.operatorFee?'\nOperator fee: '+units(quantity(r.operatorFee),18)+' ETH':'');
+ $('resultLink').href='https://basescan.org/tx/'+j.hash;$('resultLink').hidden=false;
+ status('status',j.kind==='approve'?'Approval confirmed. No payment has been sent by this page yet.':'Confirmed settlement. Do not repeat this payment.','good');
+}
+$('file').onchange=()=>action(async()=>{
+ generation++;item=null;clearChecks();$('details').textContent='';$('resultLink').hidden=true;
+ const i=decode(JSON.parse(await readFile('file',1024*1024)));item=i;
+ $('details').textContent='Buyer: '+i.a.buyer+'\nRecipient: '+i.a.recipient+'\nUSDC: '+i.a.assetAddress+'\nAmount: 0.01 USDC (10000 units)\nPaymentGate: '+C.gate+'\nAnchorRegistry: '+C.registry+'\nNonce: '+i.a.nonce+'\nDeadline: '+new Date(Number(i.a.deadline)*1000).toISOString()+'\nAttestation digest: '+i.digest+'\nPASS — locally recovered expected Verifier.';
+ status('status',BigInt(i.a.deadline)-BigInt(now())>BigInt(MARGIN)?'Attestation validated locally. Connect MetaMask and check on-chain state.':'Signature valid locally; deadline expired or too close. Read-only receipt checking allowed, no new payment.','good');
+});
+$('connect').onclick=()=>action(async()=>{clearChecks();$('walletInfo').textContent='';await connect();await walletReadiness();status('status','PASS — connected Buyer on Base Mainnet; wallet readiness checked. No transaction requested.','good');});
+$('check').onclick=()=>action(async()=>{clearChecks();demand(!readJournal(),'Resolve the previous transaction first.');checked=await verifyState(item);status('status',checked.allowance===0n?'Checks passed. Approval is required.':'Checks passed. Exact allowance already exists; simulate settlement.','good');});
+$('approve').onclick=()=>action(async()=>{demand(checked?.allowance===0n,'Check current state first.');await send('approve');});
+$('simulate').onclick=()=>action(async()=>{
+ sim=null;demand(!readJournal(),'Resolve the previous transaction first.');const i=item;checked=await verifyState(i);demand(checked.allowance===amount,'Exact allowance required.');
+ const e=await estimate('settle',i);await requireWallet();fresh(i,quantity((await block()).timestamp));demand(item===i,'File changed.');
+ sim={digest:i.digest,at:now()};$('simulation').textContent='PASS — settle() simulation and estimateGas\n'+gasText(e)+'\nSimulation is valid for 60 seconds in this UI; it is repeated again before sending.';
+ status('status','Simulation passed. Review and press Settle 0.01 USDC when ready.','good');
+});
+$('settle').onclick=()=>action(async()=>{demand(sim&&sim.digest===item?.digest&&now()-sim.at<=60,'Run a fresh settlement simulation first.');await send('settle');});
+$('receiptCheck').onclick=()=>action(receiptCheck);
+$('recoverHash').onclick=()=>action(async()=>{
+ const j=readJournal(),h=$('knownHash').value.trim();demand(j&&!j.hash&&isHash(h),'Enter the actual transaction hash from MetaMask Activity.');
+ await requireWallet();const tx=await rpc('eth_getTransactionByHash',[h]);
+ demand(tx&&same(tx.hash,h)&&same(tx.from,C.buyer)&&same(tx.to,j.kind==='approve'?C.asset:C.gate)&&same(tx.input,j.data)&&quantity(tx.value)===0n,'Transaction cannot be matched to the recorded request. Do not resend.');
+ await requireWallet();demand(JSON.stringify(readJournal())===JSON.stringify(j),'Journal changed.');
+ writeJournal({...j,hash:h});$('knownHash').value='';status('status','Matching transaction found. Check its receipt next.','good');
+});
+$('save').onclick=()=>{if(proof)download('vera-v6-mainnet-'+proof.kind+'-receipt-'+proof.transactionHash.slice(2,14)+'.json',proof);};
+if(window.ethereum?.on)for(const ev of ['accountsChanged','chainChanged'])window.ethereum.on(ev,()=>{generation++;checked=null;sim=null;$('walletInfo').textContent='';status('status','Wallet changed. Recheck network and account before continuing.');render();});
+demand(keccak(new Uint8Array())==='0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470','Keccak self-test failed.');
+render();setInterval(render,1000);
+</script></body></html>
