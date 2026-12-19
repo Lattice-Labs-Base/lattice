@@ -22,7 +22,7 @@ Amount: 0.01 USDC (10,000 base units)
 USDC: 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
 PaymentGate: 0x56Ade602180bA1e5AEbe87a7671196A830E56B69
 AnchorRegistry: 0x1d35c65452f66D5ed71969Ca87458F1901F708Ce</pre>
-<button id="wallet" disabled>Check Wallet &amp; Sign EIP-712</button><p id="walletStatus" class="status" role="status">Open in the MetaMask in-app browser.</p><pre id="balances"></pre><pre id="deadline"></pre><p id="remaining"></p><details><summary>Signed Payload and wallet signature</summary><pre id="payload"></pre><pre id="walletSig"></pre></details></section>
+<button id="switchNetwork">Connect / Switch to Base Mainnet</button><p id="networkStatus" class="status" role="status">Connect and verify chain ID 8453 before signing. No transaction will be sent.</p><button id="wallet" disabled>Check Wallet &amp; Sign EIP-712</button><p id="walletStatus" class="status" role="status">Open in the MetaMask in-app browser.</p><pre id="balances"></pre><pre id="deadline"></pre><p id="remaining"></p><details><summary>Signed Payload and wallet signature</summary><pre id="payload"></pre><pre id="walletSig"></pre></details></section>
 <section><h2>2. ML-DSA-87 signing (local)</h2><p>Use the existing Mainnet backup and independently saved Root Public Key matching Render. Do not generate another Genesis. No backup or passphrase is exported.</p>
 <label for="backup">Mainnet Encrypted Key Backup JSON</label><input type="file" id="backup" accept=".json,application/json">
 <label for="root">Trusted Mainnet Root Public Key (Hex)</label><textarea id="root" autocomplete="off" spellcheck="false" autocapitalize="off"></textarea>
@@ -712,10 +712,51 @@ function recover(d,sig){
 
 let ready=false,busy=false,signed=null,output=null,version=0;
 const reset=()=>{version++;signed=null;output=null;$("hash").textContent="";$("remaining").textContent="";$("payload").textContent="";$("walletSig").textContent="";$("download").disabled=true;$("sign").disabled=true;$("deadline").textContent="";};
-function setBusy(b){busy=b;for(const id of ["registry","backup","expectedBuyer","root","pass","wallet","sign"])$(id).disabled=b||(id==="wallet"&&!ready)||(id==="sign"&&(!ready||!signed));$("download").disabled=b||!output;}
+function setBusy(b){busy=b;for(const id of ["registry","backup","expectedBuyer","root","pass","switchNetwork","wallet","sign"])$(id).disabled=b||(id==="wallet"&&!ready)||(id==="sign"&&(!ready||!signed));$("download").disabled=b||!output;}
 function requireReady(){demand(ready&&!busy,"Wait for local WASM initialization.");}
 const rpc=(method,params=[])=>{demand(window.ethereum&&typeof ethereum.request==="function","Open this page in the MetaMask in-app browser.");return ethereum.request({method,params});};
-async function activeBuyer(request=false){const ch=await rpc("eth_chainId");demand(BigInt(ch)===8453n,"Switch MetaMask to Base Mainnet (8453).");const accounts=await rpc(request?"eth_requestAccounts":"eth_accounts");const buyer=accounts?.[0]?.toLowerCase();demand(isAddress(buyer),"Connect your Buyer wallet.");demand(same(buyer,$("expectedBuyer").value.trim()),"Connected Buyer differs from the address shown. Select the intended account.");return buyer;}
+async function chainID(){
+ const raw=await rpc("eth_chainId");
+ demand(typeof raw==="string"&&/^0x[0-9a-f]+$/i.test(raw),"Wallet returned an invalid chain ID.");
+ return BigInt(raw);
+}
+async function activeBuyer(request=false){const ch=await chainID();demand(ch===8453n,"Current chain ID: "+ch.toString()+". Press Connect / Switch to Base Mainnet (8453).");const accounts=await rpc(request?"eth_requestAccounts":"eth_accounts");const buyer=accounts?.[0]?.toLowerCase();demand(isAddress(buyer),"Connect your Buyer wallet.");demand(same(buyer,$("expectedBuyer").value.trim()),"Connected Buyer differs from the address shown. Select the intended account.");demand(await chainID()===8453n,"Wallet chain changed. Switch to Base Mainnet first.");return buyer;}
+function walletErrorCode(e){return Number(e?.data?.originalError?.code??e?.code);}
+async function switchToBase(){
+ const chainId="0x2105";
+ if(await chainID()===8453n)return;
+ try{
+  await rpc("wallet_switchEthereumChain",[{chainId}]);
+ }catch(e){
+  if(walletErrorCode(e)!==4902)throw e;
+  demand(confirm("Base Mainnet is not available in this wallet. Add the official Base network (8453, https://mainnet.base.org)? No transaction will be sent."),"Network addition cancelled.");
+  await rpc("wallet_addEthereumChain",[{chainId,chainName:"Base",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:["https://mainnet.base.org"],blockExplorerUrls:["https://basescan.org"]}]);
+  if(await chainID()!==8453n)await rpc("wallet_switchEthereumChain",[{chainId}]);
+ }
+ // An accepted wallet request alone is not proof that the provider switched.
+ for(let i=0;i<8;i++){if(await chainID()===8453n)return;await new Promise(r=>setTimeout(r,250));}
+ const actual=await chainID();
+ throw Error("MetaMask still reports chain ID "+actual.toString()+". Reconnect this site with Base enabled, then try again.");
+}
+$("switchNetwork").onclick=async()=>{
+ if(busy)return;
+ reset();setBusy(true);status("networkStatus","Connecting MetaMask and checking the active network…");
+ try{
+  demand(isAddress($("expectedBuyer").value.trim()),"Enter the intended Buyer address.");
+  // Establish site access first, then request the exact network.
+  await rpc("eth_requestAccounts");
+  await switchToBase();
+  const buyer=await activeBuyer();
+  demand(await chainID()===8453n,"Network changed again. Retry the switch.");
+  status("networkStatus","PASS — Base Mainnet (8453) | Buyer: "+buyer+". No signature or transaction sent.","good");
+  status("walletStatus","Select the Mainnet Registry, then press Check Wallet & Sign EIP-712.");
+ }catch(e){
+  const code=walletErrorCode(e);
+  const hint=code===4001?"Wallet request cancelled.":code===-32002?"A wallet request is already pending. Open MetaMask and resolve it before retrying.":e.message||String(e);
+  let current="";try{current=" Current chain ID: "+(await chainID()).toString()+".";}catch(_){}
+  status("networkStatus",hint+current,"bad");
+ }finally{setBusy(false);}
+};
 async function call(to,data){const v=await rpc("eth_call",[{to,data},"latest"]);demand(/^0x[0-9a-f]{64}$/i.test(v),"Unexpected contract response.");return v;}
 function formatUnits(v,d){const s=v.toString().padStart(d+1,"0");return s.slice(0,-d)+"."+s.slice(-d).replace(/0+$/,"").padEnd(1,"0");}
 async function preflight(buyer){
@@ -764,7 +805,7 @@ $("sign").onclick=async()=>{
 };
 $("download").onclick=()=>{try{demand(output,"No signed API request.");checkPayload(output.payload);download("vera-v6-mainnet-api-request-"+output.payload.nonce+".json",output);}catch(e){status("signStatus",e.message,"bad");}};
 for(const id of ["registry","expectedBuyer"])$(id).addEventListener("change",()=>{reset();setBusy(busy);});
-if(window.ethereum?.on){for(const event of ["accountsChanged","chainChanged"])ethereum.on(event,()=>{reset();setBusy(busy);status("walletStatus","Wallet or chain changed. Start again.","bad");});}
+if(window.ethereum?.on){for(const event of ["accountsChanged","chainChanged"])ethereum.on(event,()=>{reset();setBusy(busy);status("walletStatus","Wallet or chain changed. Start again.","bad");status("networkStatus","Wallet or chain changed. Verify Base Mainnet again.");});}
 setInterval(()=>{if(signed){const remaining=Number(signed.p.deadline)-now();$("remaining").textContent=remaining>0?"Time remaining: "+remaining+" seconds":"Expired — sign a fresh request.";if(remaining<=0&&!busy){$("sign").disabled=true;$("download").disabled=true;}}},1000);
 async function initialize(){try{
  const binary=atob(VERA_WASM_BASE64),b=new Uint8Array(binary.length);for(let i=0;i<b.length;i++)b[i]=binary.charCodeAt(i);
