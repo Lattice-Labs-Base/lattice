@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>VERA V6 Mainnet API Submission</title><style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#0b1220;color:#e7edf7}
+*{box-sizing:border-box}body{margin:0;padding:20px 14px 44px}main{max-width:760px;margin:auto}
+h1{font-size:clamp(24px,6vw,34px);line-height:1.2;margin:0 0 10px}h2{font-size:1.14rem;margin:0 0 10px}
+p{line-height:1.55;color:#bac6d8}section{background:#142033;border:1px solid #2c405a;border-radius:12px;padding:16px;margin:16px 0}
+label{display:block;margin:12px 0 6px;font-weight:650}input,textarea,button{font:inherit;width:100%;padding:12px;color:inherit;background:#0b1525;border:1px solid #40536e;border-radius:8px}
+button{background:#2459a6;border:0;margin-top:12px;font-weight:700;cursor:pointer}button:disabled{opacity:.48;cursor:default}
+textarea{min-height:100px;resize:vertical}pre,.status{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:#0b1525;padding:12px;border-radius:8px;font-size:.85rem}
+pre:empty{display:none}.good{color:#a3efc6;border:1px solid #337851}.bad{color:#ffb6b6;border:1px solid #9d4242}
+.notice{border-left:4px solid #ecb45b;padding-left:12px}a{color:#86baff;overflow-wrap:anywhere}.small{font-size:.85rem}
+nav{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}code{overflow-wrap:anywhere}input[type=file]{font-size:.9rem}
+.vera-file-input-native{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important;opacity:0!important}
+.vera-file-picker{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:6px 0 12px}.vera-file-picker button{width:auto;margin:0;background:#26364d}.vera-file-picker-name{overflow-wrap:anywhere;font-size:.85rem}
+</style></head><body><main><h1>VERA V6 Mainnet API Submission</h1><p><strong>Base Mainnet · Chain ID 8453</strong></p>
+<p>Select the API request JSON saved by Mainnet Transaction Signing. No private keys, backup or passphrase are required.</p>
+<section><h2>Signed API request</h2><p class="small">Endpoint: <code>https://vera-v6-mainnet-api.onrender.com/v1/verify/transaction</code></p>
+<label for="file">Signed Request JSON File</label><input type="file" id="file" accept=".json,application/json"><pre id="review"></pre><p id="remaining"></p><button id="send" disabled>Submit to Mainnet VERA API</button><p id="status" class="status" role="status">No file selected.</p></section>
+<section><h2>API response</h2><pre id="result"></pre><button id="save" disabled>Save Attestation Response JSON</button><p class="small">After HTTP 200, check the Mainnet Supabase outbox for the matching ANCHORED row and its transaction hash. Public verification is separate.</p></section>
+<nav><a href="vera-v6-mainnet-transaction-signing.html">Transaction Signing</a><a href="vera-v6-mainnet-api-submit.html">API Submission</a><a href="../vera-v6-verifier/vera-v6-mainnet-verifier.html">Public Verifier</a></nav></main><script>
+"use strict";
+const C=Object.freeze({chain:"8453",gate:"0x56ade602180ba1e5aebe87a7671196a830e56b69",registry:"0x1d35c65452f66d5ed71969ca87458f1901f708ce",merchant:"0xdb8834fd331f1a06491115be7236742f7021ae9d",asset:"0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",buyer:"0xc0926ed143c84b3d396fe7403ac87144598d23d0",verifier:"0x1a1b20eea35d40b823928c6f67e23ddaad8beb0e",anchorer:"0x9b96d749eaf16c978a6ab0a05e4c725be0ff9174",amount:"10000",keyId:"vera-mainnet-genesis-1",api:"https://vera-v6-mainnet-api.onrender.com"});
+const $=id=>document.getElementById(id);
+const now=()=>Math.floor(Date.now()/1000);
+const same=(a,b)=>typeof a==="string"&&typeof b==="string"&&a.toLowerCase()===b.toLowerCase();
+const isAddress=x=>typeof x==="string"&&/^0x[0-9a-f]{40}$/i.test(x)&&!/^0x0{40}$/i.test(x);
+const isHash=x=>typeof x==="string"&&/^0x[0-9a-f]{64}$/i.test(x);
+const isDecimal=x=>typeof x==="string"&&/^(0|[1-9][0-9]*)$/.test(x)&&BigInt(x)<1n<<64n;
+const isSig=x=>typeof x==="string"&&/^(?:0x)?[0-9a-f]{130}$/i.test(x);
+const isML=x=>typeof x==="string"&&/^[0-9a-f]{9254}$/i.test(x);
+function demand(ok,msg){if(!ok)throw Error(msg);}
+const exactKeys=(obj,keys)=>obj!==null&&typeof obj==="object"&&!Array.isArray(obj)&&Object.keys(obj).sort().join(",")===keys.slice().sort().join(",");
+function status(id,msg,type=""){$(id).textContent=msg;$(id).className="status "+type;}
+async function readFile(id,max){const f=$(id).files?.[0];demand(f&&f.size>0&&f.size<=max,"Select a JSON file of valid size.");return await f.text();}
+function download(name,data){const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+const payloadKeys=["protocolVersion","algorithm","requestId","orderId","chainId","buyer","merchant","paymentContract","assetAddress","amount","recipient","calldataHash","nonce","deadline","publicKeyId","walletAuthorizationDigest"];
+function checkPayload(p,live=true){
+ demand(p&&Object.keys(p).sort().join(",")===payloadKeys.slice().sort().join(",")&&payloadKeys.every(k=>typeof p[k]==="string"),"Invalid TransactionPayload fields.");
+ demand(p.protocolVersion==="6.0.0"&&p.algorithm==="ML-DSA-87"&&p.chainId===C.chain,"Wrong VERA version or network; Base Mainnet only.");
+ demand(same(p.paymentContract,C.gate)&&same(p.merchant,C.merchant)&&same(p.recipient,C.merchant)&&same(p.assetAddress,C.asset)&&p.amount===C.amount,"Payment terms do not match the Mainnet trial.");
+ demand(isAddress(p.buyer)&&[p.buyer,p.merchant,p.recipient,p.paymentContract,p.assetAddress,p.calldataHash,p.walletAuthorizationDigest].every(v=>v===v.toLowerCase()),"Invalid address or noncanonical hex.");
+ demand(isHash(p.calldataHash)&&isHash(p.walletAuthorizationDigest)&&isDecimal(p.nonce)&&isDecimal(p.deadline)&&[p.requestId,p.orderId,p.publicKeyId].every(v=>/^[A-Za-z0-9._:-]{1,128}$/.test(v)),"Invalid payload data.");
+ demand(p.publicKeyId===C.keyId,"Wrong Mainnet Genesis Key ID.");
+ if(live)demand(BigInt(p.deadline)>BigInt(now()),"Payload expired. Sign a fresh payload; do not change the signed deadline.");
+ return p;
+}
+function checkRegistry(r){
+ demand(r&&Array.isArray(r.records)&&r.records.length===1&&r.head?.Head?.KeyID===C.keyId&&r.head.Head.Sequence==="1","Select the Mainnet Genesis Registry (vera-mainnet-genesis-1), not Sepolia.");
+ const rec=r.records[0]?.record,h=r.head.Head;
+ demand(exactKeys(r.head,["Head","AuthoritySignatureHex"])&&exactKeys(h,["RegistryVersion","Sequence","KeyID","RecordHash","IssuedAt","ExpiresAt"])&&exactKeys(r.records[0],["record","authoritySignatureHex"])&&exactKeys(rec,["registryVersion","algorithm","keyId","publicKeyHex","status","sequence","issuedAt","notBefore","expiresAt","previousRecordHash"]),"Unexpected Genesis fields. Use the public Registry JSON only.");
+ demand(rec?.keyId===C.keyId&&rec.algorithm==="ML-DSA-87"&&rec.sequence==="1"&&rec.status==="active","Invalid Genesis record.");
+ demand(isDecimal(rec.notBefore)&&isDecimal(rec.expiresAt)&&isDecimal(h.IssuedAt)&&isDecimal(h.ExpiresAt)&&BigInt(rec.notBefore)<=BigInt(now())&&BigInt(h.IssuedAt)<=BigInt(now())&&BigInt(rec.expiresAt)>BigInt(now())&&BigInt(h.ExpiresAt)>BigInt(now()),"Genesis Registry is not currently valid.");
+ demand(isML(r.records[0].authoritySignatureHex)&&isML(r.head.AuthoritySignatureHex)&&/^[0-9a-f]{5184}$/i.test(rec.publicKeyHex),"Invalid registry signature/key encoding.");
+ return r;
+}
+function summary(p){return "Buyer: "+p.buyer+"\nRecipient: "+p.recipient+"\nToken: "+p.assetAddress+"\nAmount: 0.01 USDC ("+p.amount+" units)\nPaymentGate: "+p.paymentContract+"\nChain ID: "+p.chainId+"\nKey ID: "+p.publicKeyId+"\nRequest ID: "+p.requestId+"\nNonce: "+p.nonce+"\nDeadline: "+new Date(Number(p.deadline)*1000).toISOString();}
+async function payloadHash(p){const canonical=JSON.stringify(Object.fromEntries(Object.keys(p).sort().map(k=>[k,p[k]])));return "0x"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonical))),v=>v.toString(16).padStart(2,"0")).join("");}
+function checkAttestation(source){
+ demand(source?.valid===true&&source.protocolVersion==="6.0.0"&&source.algorithm==="ML-DSA-87"&&source.keyId===C.keyId&&source.registrySequence==="1","Select a successful Mainnet API response JSON.");
+ const i=source.attestation,a=i?.attestation;
+ demand(exactKeys(a,["attestationId","payloadHash","calldataHash","walletAuthorizationDigest","keyIdHash","requestIdHash","buyer","merchant","assetAddress","recipient","amount","nonce","registrySequence","issuedAt","deadline","anchorRegistry"]),"Unexpected attestation fields.");
+ demand(i&&a&&isSig(i.verifierSignature)&&isHash(i.attestationDigest)&&isHash(i.payloadHash)&&same(i.payloadHash,a.payloadHash)&&a.registrySequence==="1","Invalid attestation response.");
+ demand(same(a.anchorRegistry,C.registry)&&same(a.merchant,C.merchant)&&same(a.recipient,C.merchant)&&same(a.assetAddress,C.asset)&&a.amount===C.amount&&isAddress(a.buyer),"Attestation does not match the Mainnet trial.");
+ demand([a.attestationId,a.payloadHash,a.calldataHash,a.walletAuthorizationDigest,a.keyIdHash,a.requestIdHash].every(isHash)&&[a.deadline,a.nonce,a.issuedAt].every(isDecimal)&&i.expiration===a.deadline,"Invalid attestation fields.");
+ return i;
+}
+
+// Fixed Ethereum Keccak-256 and VERA WalletAuthorization encoding.
+// All operands are public. No private ECDSA signing is performed here.
+const hex = b => Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
+function bytes(s){s=s.replace(/^0x/i,'');if(s.length%2||!/^[0-9a-f]*$/i.test(s))throw Error('Invalid hex');return Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));}
+const word = x => BigInt(x).toString(16).padStart(64,'0');
+const utf = s => new TextEncoder().encode(s);
+const rot = (x,n) => ((x<<BigInt(n))|(x>>BigInt(64-n)))&((1n<<64n)-1n);
+const RC = ['0000000000000001','0000000000008082','800000000000808a','8000000080008000','000000000000808b','0000000080000001','8000000080008081','8000000000008009','000000000000008a','0000000000000088','0000000080008009','000000008000000a','000000008000808b','800000000000008b','8000000000008089','8000000000008003','8000000000008002','8000000000000080','000000000000800a','800000008000000a','8000000080008081','8000000000008080','0000000080000001','8000000080008008'].map(x=>BigInt('0x'+x));
+const R = [0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14];
+function keccak(input){
+ const rate=136, n=Math.ceil((input.length+1)/rate)*rate, b=new Uint8Array(n), a=Array(25).fill(0n);b.set(input);b[input.length]^=1;b[n-1]^=128;
+ for(let off=0;off<n;off+=rate){
+  for(let i=0;i<rate;i++)a[i>>3]^=BigInt(b[off+i])<<BigInt((i%8)*8);
+  for(const rc of RC){
+   const c=Array.from({length:5},(_,x)=>a[x]^a[x+5]^a[x+10]^a[x+15]^a[x+20]);
+   const d=c.map((_,x)=>c[(x+4)%5]^rot(c[(x+1)%5],1));const t=Array(25);
+   for(let y=0;y<5;y++)for(let x=0;x<5;x++){const i=x+5*y;a[i]^=d[x];t[y+5*((2*x+3*y)%5)]=rot(a[i],R[i]);}
+   for(let y=0;y<5;y++)for(let x=0;x<5;x++)a[x+5*y]=t[x+5*y]^((~t[(x+1)%5+5*y])&t[(x+2)%5+5*y]);
+   a[0]^=rc;
+  }
+ }
+ return '0x'+hex(Uint8Array.from({length:32},(_,i)=>Number((a[i>>3]>>BigInt((i%8)*8))&255n)));
+}
+const hashText=s=>keccak(utf(s)).slice(2);
+const domainFields=[['name','string'],['version','string'],['chainId','uint256'],['verifyingContract','address']];
+const messageFields=[['requestId','string'],['orderId','string'],['buyer','address'],['merchant','address'],['paymentContract','address'],['assetAddress','address'],['amount','uint256'],['recipient','address'],['calldataHash','bytes32'],['nonce','uint256'],['deadline','uint256']];
+const fieldTypes=fields=>fields.map(([name,type])=>({name,type}));
+function typedData(p){return {types:{EIP712Domain:fieldTypes(domainFields),VERAWalletAuthorization:fieldTypes(messageFields)},primaryType:'VERAWalletAuthorization',domain:{name:'VERA_V6',version:'1',chainId:p.chainId,verifyingContract:p.paymentContract},message:Object.fromEntries(messageFields.map(([name])=>[name,p[name]]))};}
+function structHash(name,fields,msg){
+ const type=name+'('+fields.map(([n,t])=>t+' '+n).join(',')+')';
+ return keccak(bytes(hashText(type)+fields.map(([n,t])=>t==='string'?hashText(msg[n]):t==='bytes32'?msg[n].slice(2):word(msg[n])).join(''))).slice(2);
+}
+function digest(p){const td=typedData(p);return keccak(bytes('1901'+structHash('EIP712Domain',domainFields,td.domain)+structHash(td.primaryType,messageFields,td.message)));}
+function transferHash(buyer,recipient,amount){return keccak(bytes('23b872dd'+word(buyer)+word(recipient)+word(amount)));}
+// Recover an Ethereum address from a public ECDSA signature. Reject noncanonical signatures.
+const FP=0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+const FN=0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const G=[0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n];
+const mod=(a,m)=>(a%m+m)%m;
+function pow(a,b,m){let r=1n;for(a=mod(a,m);b;b>>=1n,a=a*a%m)if(b&1n)r=r*a%m;return r;}
+function inv(a,m){a=mod(a,m);if(!a)throw Error('Invalid inverse');let b=m,x=1n,y=0n;while(b){const q=a/b;[a,b]=[b,a%b];[x,y]=[y,x-q*y];}if(a!==1n)throw Error('Invalid inverse');return mod(x,m);}
+function add(A,B){if(!A)return B;if(!B)return A;const [x,y]=A,[u,v]=B;if(x===u&&mod(y+v,FP)===0n)return null;const l=mod((x===u?3n*x*x:v-y)*inv(x===u?2n*y:u-x,FP),FP);const X=mod(l*l-x-u,FP);return [X,mod(l*(x-X)-y,FP)];}
+function mul(k,A){let out=null;for(;k;k>>=1n,A=add(A,A))if(k&1n)out=add(out,A);return out;}
+function recover(d,sig){
+ if(!/^0x[0-9a-f]{130}$/i.test(sig))throw Error('Wallet signature must be 65 bytes');
+ const r=BigInt('0x'+sig.slice(2,66)),s=BigInt('0x'+sig.slice(66,130));let v=parseInt(sig.slice(130),16);if(v===27||v===28)v-=27;
+ if(r<=0n||r>=FN||s<=0n||s>FN/2n||!(v===0||v===1))throw Error('Invalid canonical wallet signature');
+ const rhs=mod(r*r*r+7n,FP);let y=pow(rhs,(FP+1n)/4n,FP);if(y*y%FP!==rhs)throw Error('Invalid recovery point');if(Number(y&1n)!==v)y=FP-y;
+ const Q=mul(inv(r,FN),add(mul(s,[r,y]),mul(mod(-BigInt(d),FN),G)));
+ if(!Q)throw Error('Invalid recovered signer');return '0x'+keccak(bytes(word(Q[0])+word(Q[1]))).slice(-40);
+}
+
+let request=null,expectedHash="",responseData=null,busy=false,attempted=false,seq=0;
+$("file").onchange=async()=>{const v=++seq;request=null;expectedHash="";responseData=null;attempted=false;$("send").disabled=true;$("save").disabled=true;$("result").textContent="";$("review").textContent="";try{
+ const r=JSON.parse(await readFile("file",8*1024*1024));
+ demand(r&&Object.keys(r).sort().join(",")==="head,payload,records,signatureHex,walletSignatureHex","Select the API request JSON containing records, head, payload, signatureHex and walletSignatureHex only.");
+ checkRegistry(r);checkPayload(r.payload);demand(isML(r.signatureHex)&&isSig(r.walletSignatureHex),"Invalid signature encoding.");
+ demand(r.payload.calldataHash===transferHash(r.payload.buyer,r.payload.recipient,r.payload.amount)&&r.payload.walletAuthorizationDigest===digest(r.payload)&&recover(digest(r.payload),"0x"+r.walletSignatureHex.replace(/^0x/i,""))===r.payload.buyer,"Wallet authorization mismatch.");
+ const h=await payloadHash(r.payload);if(v!==seq)return;request={...r,walletSignatureHex:r.walletSignatureHex.replace(/^0x/i,"")};expectedHash=h;$("review").textContent=summary(r.payload)+"\nPayload hash: "+h;status("status","Request loaded. MetaMask signature locally verified. ML-DSA-87 and Registry will be verified by the API.","good");$("send").disabled=false;
+ }catch(e){if(v===seq)status("status","File error: "+e.message,"bad");}};
+$("send").onclick=async()=>{if(!request||busy||attempted)return;try{
+ checkRegistry(request);checkPayload(request.payload);demand(Number(request.payload.deadline)-now()>60,"Less than 60 seconds remain. Create a new signed request before submission.");
+ if(!confirm("Submit this signed Mainnet request? The nonce may be consumed and the worker may spend ETH to anchor it. No USDC settlement is performed by this page."))return;
+ checkPayload(request.payload);attempted=true;busy=true;$("send").disabled=true;$("file").disabled=true;status("status","Submitting to Mainnet API. Render may take time to wake up…");
+ const res=await fetch(C.api+"/v1/verify/transaction",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request),redirect:"error",credentials:"omit",cache:"no-store"});
+ const raw=await res.text();let data;try{data=JSON.parse(raw);}catch{throw Error("HTTP "+res.status+" — non-JSON response. Check the outbox before retrying.");}
+ $("result").textContent=JSON.stringify(data,null,2);demand(res.ok,"HTTP "+res.status+" — "+(data.error||"API rejected request"));
+ const i=checkAttestation(data),a=i.attestation,p=request.payload;
+ demand(same(i.payloadHash,expectedHash)&&same(a.buyer,p.buyer)&&same(a.calldataHash,p.calldataHash)&&same(a.walletAuthorizationDigest,p.walletAuthorizationDigest)&&a.nonce===p.nonce&&a.deadline===p.deadline,"API response does not match signed request.");
+ demand(i.verificationStatus==="VERIFIED_ATTESTATION_ISSUED","Unexpected verification status.");
+ responseData=data;$("save").disabled=false;status("status","HTTP "+res.status+" — Attestation issued. Save response JSON. Anchor confirmation is a separate step.","good");
+ }catch(e){status("status",e.message+"\nDo not automatically resend. Check the Mainnet outbox or API logs first if submission may have reached the API.","bad");}
+ finally{busy=false;$("file").disabled=false;$("send").disabled=attempted||!request;}
+};
+$("save").onclick=()=>{if(responseData)download("vera-v6-mainnet-attestation-"+responseData.attestation.attestation.nonce+".json",responseData);};
+setInterval(()=>{if(request){const rem=Number(request.payload.deadline)-now();$("remaining").textContent=rem>0?"Time remaining: "+rem+" seconds":"Expired — create a new signed request.";if(rem<=0)$("send").disabled=true;}},1000);
+
+</script><script>
+/* Local-only custom English labels for native file inputs. File reading remains unchanged. */
+(function(){
+  function installVeraEnglishFilePickers(){
+    document.querySelectorAll('input[type="file"]:not([data-vera-file-picker])').forEach(function(input){
+      input.setAttribute('data-vera-file-picker','true');
+      input.classList.add('vera-file-input-native');
+      input.setAttribute('aria-label','Choose File');
+      var picker=document.createElement('div');
+      picker.className='vera-file-picker';
+      var button=document.createElement('button');
+      button.type='button';
+      button.className='vera-file-picker-button';
+      button.textContent='Choose File';
+      var name=document.createElement('span');
+      name.className='vera-file-picker-name';
+      name.textContent='No file selected';
+      button.addEventListener('click',function(){input.click();});
+      input.addEventListener('change',function(){
+        name.textContent=input.files && input.files.length ? input.files[0].name : 'No file selected';
+      });
+      picker.appendChild(button);
+      picker.appendChild(name);
+      input.insertAdjacentElement('afterend',picker);
+    });
+  }
+  if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',installVeraEnglishFilePickers,{once:true});}
+  else{installVeraEnglishFilePickers();}
+})();
+</script></body></html>
