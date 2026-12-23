@@ -6,6 +6,7 @@ VERA V6 is an application-level verification protocol for EVM workflows. It comb
 
 **Status (23 December 2026):** controlled Base Mainnet reference deployment with a demonstrated real-value payment. Independent security audit pending. Not an audited production release for general third-party funds.
 
+- [VERA V6 Litepaper (PDF)](./VERA-V6-LITEPAPER.pdf) · [Markdown](./VERA-V6-LITEPAPER.md)
 - [Official website](https://lattice-labs-base.github.io/lattice/)
 - [Reference settlement on BaseScan](https://basescan.org/tx/0x8d881d859277eca74f82e5fcc3750111fa813f672a221c90b24ce9ccee97e0bd)
 - [Community and collaboration (Telegram)](https://t.me/Lattice_LAT)
@@ -43,6 +44,10 @@ USDC payment settlement
 ```
 
 ML-DSA is specified in [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final). VERA does not claim NIST certification, native on-chain ML-DSA verification, or end-to-end quantum resistance. Base/Ethereum authorization, privileged keys and verifier attestations still depend on classical authorization; the API, trusted root and registry state remain trust assumptions.
+
+## Native post-quantum transition
+
+Base has announced its [post-quantum roadmap](https://www.base.org/blog/post-quantum-roadmap) and [working group](https://www.base.org/blog/post-quantum-working-group). VERA proposes to evaluate native account compatibility as specifications become available, prioritizing application-level transaction policy, settlement evidence and safe recovery. Native support may reduce the need for off-chain cryptography. No working-group membership, partnership or native compatibility is claimed.
 
 ## Development and security roadmap
 
