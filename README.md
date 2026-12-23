@@ -1,140 +1,80 @@
-# <img src="./IMG_3785.jpeg" width="80" valign="middle"> LATTICE ($LAT)
+# <img src="./IMG_3785.jpeg" width="64" valign="middle" alt="Lattice Labs logo"> Lattice Labs — VERA V6
 
-VERA Protocol provides a post-quantum signature layer for EVM application workflows, adding ML-DSA-87-based protocol signatures and on-chain state anchoring without replacing standard wallet authorization, with a long-term vision for decentralized verification.
+**Post-quantum transaction signatures. Verifiable settlement.**
 
-### 🌐 Official Links
-- **Website:** [https://lattice-labs-base.github.io/lattice/](https://lattice-labs-base.github.io/lattice/)
-- **Telegram:** t.me/Lattice_LAT
-- **BaseScan (Mainnet Asset Layer):** [https://basescan.org/token/0x0a320C8daC9fB56C7FC766CDF2c6068949fa4B74](https://basescan.org/token/0x0a320C8daC9fB56C7FC766CDF2c6068949fa4B74)
-- **Live Terminal DApp:** [https://vera-sdk-mainnet.vercel.app/](https://vera-sdk-mainnet.vercel.app/)
-- **SDK JavaScript Distribution:** [https://vera-sdk-mainnet.vercel.app/vera-pqc-sdk.js](https://vera-sdk-mainnet.vercel.app/vera-pqc-sdk.js)
+VERA V6 is an application-level verification protocol for EVM workflows. It combines off-chain ML-DSA-87 transaction signature verification, standard EIP-712 wallet authorization, verifier-signed attestations, on-chain anchoring, and contract-enforced settlement checks.
 
-### 📊 Project Status
-- **Current Core Phase:** Phase 4: Production Mainnet Deployment & Commercial Transition
-- **Asset Settlement:** Base Mainnet ($LAT Token Layer)
-- **Verification Engine:** Go-based ML-DSA-87 Engine (Render Microservice)
-- **Blockchain Anchor:** Base Mainnet
-- **EVM Expansion:** Multi-Chain Architecture Designed
-- **Security & Integrity:** Protocol-Signed Post-Quantum Proof Anchoring Architecture
-- **LAT Token Contract:** `0x0a320C8daC9fB56C7FC766CDF2c6068949fa4B74`
-- **VERA Anchor Contract (Base Mainnet V5):** `0x34233747E842082fCfeAC2f248159EcB4a6c6f04`
+**Status (23 December 2026):** controlled Base Mainnet reference deployment with a demonstrated real-value payment. Independent security audit pending. Not an audited production release for general third-party funds.
 
----
+- [Official website](https://lattice-labs-base.github.io/lattice/)
+- [Reference settlement on BaseScan](https://basescan.org/tx/0x8d881d859277eca74f82e5fcc3750111fa813f672a221c90b24ce9ccee97e0bd)
+- [Community and collaboration (Telegram)](https://t.me/Lattice_LAT)
 
-### 🏗️ System Architecture
+## Base Mainnet reference evidence
 
-<pre><code>  [ Web3 Wallet / External DApp ]
-                 │
-                 ▼
-  [ VERA PQC Client SDK / Terminal ]
-                 │
-                 ▼
-     [ Vercel Routing Layer ]
-                 │
-                 ▼
-   [ Go PQC Engine (Render Node) ]
-   (ML-DSA-87 / NIST FIPS 204 Protocol Signer)
-                 │
-                 ▼
-   [ Base Mainnet Anchor Contract ]
-  (0x3423...6f04 / commitProof)</code></pre>
+The project completed its controlled 0.01 native USDC settlement flow on 20 December 2026 UTC.
 
----
+| Evidence | Reference |
+|---|---|
+| Network | Base Mainnet (8453) |
+| Anchor transaction | [BaseScan](https://basescan.org/tx/0xdbb0785bbe9ae3fe932eefe47ed091b30be6b403e99d6303bbb7fb997c00986b) |
+| USDC approval | [BaseScan](https://basescan.org/tx/0xb90c8faf4cbb2c9fd94d44b33b7797da7b4e16dcc057757238ecae36c74f8afc) |
+| Settlement | [BaseScan](https://basescan.org/tx/0x8d881d859277eca74f82e5fcc3750111fa813f672a221c90b24ce9ccee97e0bd) |
+| Settlement block | 72,927,425 |
+| AnchorRegistry | [`0x1d35c65452f66D5ed71969Ca87458F1901F708Ce`](https://basescan.org/address/0x1d35c65452f66D5ed71969Ca87458F1901F708Ce#code) |
+| VERAPaymentGate | [`0x56Ade602180bA1e5AEbe87a7671196A830E56B69`](https://basescan.org/address/0x56Ade602180bA1e5AEbe87a7671196A830E56B69#code) |
 
-### 🚀 VERA Terminal & Client Integration
+Matching source verification for both contracts and read-only post-settlement checks were reported successful by the project, including anchor/receipt binding, consumed nonce and used attestation. These results do not represent an independent audit, customer adoption or recurring revenue. The transaction references are public; the implementation repository is separate from this portal.
 
-VERA Protocol provides both a live interactive terminal and a simple JavaScript SDK (`vera-pqc-sdk.js`) for Web3 application developers to integrate post-quantum protocol signatures and anchoring into EVM workflows.
+## How VERA V6 works
 
-#### ⚡ 1. Simple JavaScript SDK Integration
-Developers can integrate post-quantum protocol signing and Base Mainnet anchoring directly into their HTML/JS application:
+```text
+Client: local ML-DSA-87 signature + EIP-712 wallet authorization
+  ↓
+Go API: registry, signatures, deadline and nonce verification
+  ↓
+Verifier-signed attestation + durable transactional outbox
+  ↓
+Independent worker → Base AnchorRegistry (digest + payload hash)
+  ↓
+VERAPaymentGate: anchor, verifier, deadline and replay checks
+  ↓
+USDC payment settlement
+```
 
-<pre><code>&lt;!-- Ethers.js Dependency --&gt;
-&lt;script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/5.7.2/ethers.umd.min.js"&gt;&lt;/script&gt;
+ML-DSA is specified in [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final). VERA does not claim NIST certification, native on-chain ML-DSA verification, or end-to-end quantum resistance. Base/Ethereum authorization, privileged keys and verifier attestations still depend on classical authorization; the API, trusted root and registry state remain trust assumptions.
 
-&lt;!-- VERA PQC SDK --&gt;
-&lt;script src="https://vera-sdk-mainnet.vercel.app/vera-pqc-sdk.js"&gt;&lt;/script&gt;
+## Development and security roadmap
 
-&lt;script&gt;
-  // Initialize SDK
-  const vera = new VeraSDK();
+- **Demonstrated:** Mainnet reference settlement, source publication and read-only post-settlement checks.
+- **Tested in isolated environments:** worker/outbox fault recovery, replay rejection, key rotation and registry integrity, backup/restore, stale-restore detection, signed recovery admission, independent pin ledger and cooperative startup admission.
+- **Next:** wire recovery controls into the production architecture, validate operational safeguards and scheduled monitoring, document external integration and commission independent security review.
+- **Target:** responsible developer pilots after review and controlled testing. Commercial API models, decentralized verification and multi-chain expansion remain future work.
 
-  async function runPQC() {
-    try {
-      // Step 1: Connect, generate ML-DSA-87 protocol signature, and commit anchor to Base Mainnet
-      const result = await vera.anchor(window.ethereum);
-      
-      console.log("Transaction Hash:", result.transactionHash);
-      console.log("BaseScan URL:", result.scanUrl);
-    } catch (error) {
-      console.error("PQC Anchoring Failed:", error);
-    }
-  }
-&lt;/script&gt;</code></pre>
+The latest recovery startup-gate prototype passed isolated tests but is not integrated into the deployed API/Worker. A successful test suite is not equivalent to production recovery readiness. The project intends to seek grant funding for independent audit and remediation; no award is asserted.
 
-#### 🖥️ 2. Sandbox Terminal
-- **Live Terminal DApp:** https://vera-sdk-mainnet.vercel.app/
-- **Official Portal:** https://lattice-labs-base.github.io/lattice/
+## Lattice ecosystem token — $LAT
 
----
+$LAT is the existing ecosystem token on Base Mainnet.
 
-### 🛡️ Core Architecture & Technical Workflow
+- Contract: [`0x0a320C8daC9fB56C7FC766CDF2c6068949fa4B74`](https://basescan.org/token/0x0a320C8daC9fB56C7FC766CDF2c6068949fa4B74)
+- VERA V6 is the core technical product. $LAT was not required for the demonstrated USDC settlement.
+- Future participation, governance and incentive models are under review.
+- Earlier liquidity, revenue allocation, buyback and burn proposals are historical, not active V6 programs.
+- No new token or migration is announced. No price, return, liquidity or revenue distribution is promised. Protocol adoption does not automatically create token value.
 
-The VERA Protocol utilizes a dual-key routing topology that decouples standard ledger authorization from quantum-safe proof anchoring, enforcing an "Extend, not Replace" integration paradigm:
+## Legacy V5
 
-1. **Identity & Connectivity (CONNECT)**: Intercepts Web3 provider payloads and verifies network alignment with target EVM L2 environments (Base Mainnet Chain ID: `0x2105` / `8453`).
-2. **Lattice Payload Computation (SECURE)**: The high-performance Go backend executes ML-DSA-87 protocol signature generation in accordance with NIST FIPS 204 post-quantum standards.
-   - **Protocol Key Management**: VERA currently uses a protocol-managed ML-DSA-87 key pair within its Go-based backend. The protocol signing key is separate from users’ standard Web3 wallet keys and is used to generate protocol-level post-quantum signatures. This mechanism does not replace the user’s wallet authorization or independently make the underlying EVM transaction quantum-resistant.
-3. **On-Chain State Anchoring (ANCHOR)**: Commits the generated proof state hash to the `VERA_Protocol_V5_0` contract through `commitProof`. The on-chain record provides a tamper-evident reference that can be used for subsequent off-chain integrity checks against the corresponding signed data with low-cost L2 transaction execution.
-4. **EVM Multi-Chain Readiness**: The modular EVM architecture is designed to support future deployment across compatible Layer 2 networks (such as Arbitrum), while maintaining a consistent integration interface. Each target network requires independent deployment and verification.
+Earlier materials are preserved for continuity and should not be treated as current V6 integration instructions.
 
----
+- [Archived V5 README](./LEGACY-V5.md)
+- [Legacy whitepaper (PDF)](./whitepaper.pdf)
+- [Legacy whitepaper (Markdown)](./whitepaper.md)
 
-### 🪙 Ecosystem & $LAT Economic Model
+The original V5 anchor and SDK are not the V6 reference settlement contracts or integration guidance.
 
-The **$LAT token** (`0x0a320C8daC9fB56C7FC766CDF2c6068949fa4B74`) is the ecosystem token associated with the Lattice project, intended to support future ecosystem coordination, governance, and network participation.
+## Collaborate
 
-#### 🔑 Progressive Integration Strategy
-- **Phase 1 (Current): Open Developer Onboarding**: VERA currently provides open verification access so developers can seamlessly integrate and test post-quantum security without initial token friction.
-- **Phase 2 (Planned): Commercialization & Revenue Generation**: VERA will introduce tiered commercial API models, usage-based verification fees for high-volume dApps, and enterprise SLA support.
+We welcome inquiries from security reviewers, developers, Base ecosystem teams and grant programs. [Contact Lattice Labs](https://t.me/Lattice_LAT).
 
-#### 🎯 Core $LAT Value Capture & Revenue Allocation
-1. **Systematic Revenue Reinvestment (Planned)**:
-   - Protocol revenues generated through commercial VERA offerings—after operational infrastructure costs—will be **systematically reinvested back into the ecosystem**.
-   - Allocation priorities include deepening $LAT market liquidity pools, supporting developer onboarding grants, and driving continuous protocol R&D.
-2. **Community Governance (Planned)**:
-   - Future governance mechanisms may allow $LAT holders to participate in ecosystem proposals, treasury allocation discussions, developer grant programs, and protocol development priorities.
-3. **Future Revenue-Linked LAT Mechanisms (Planned Evaluation)**:
-   - As VERA transitions toward commercial operation, Lattice Labs will evaluate mechanisms for connecting ecosystem growth with the long-term economic role of $LAT.
-   - Potential mechanisms include market liquidity reinforcement, $LAT buyback and burn models, and incentives for future decentralized verifier node participation.
-
----
-
-### 🗺️ Strategic Roadmap & Milestones
-
-#### 🟩 Phase 1: Research & Architecture ✔ Completed
-- Mathematical design and system architecture of EVM-compatible lattice-based cryptography.
-
-#### 🟦 Phase 2: VERA Sandbox & Testnet Anchoring ✔ Completed
-- Successful execution of testnet Proof of Concept (PoC) on Base Sepolia.
-- Deployment and testing of internal Go-based proof computation microservices.
-
-#### 🟨 Phase 3: PQC SDK & Mainnet Foundation ✔ Completed
-- Deployment of the Go-based ML-DSA-87 computation microservice supporting NIST FIPS 204.
-- Release of `vera-pqc-sdk.js` and live Base Mainnet anchor contract deployment (`0x3423...6f04`).
-
-#### 🟥 Phase 4: Mainnet Ecosystem Adoption & Commercial Transition (Active)
-- **✔ Completed:** Live End-to-End production pipeline (Vercel DApp ⇔ Render Go Engine ⇔ Base Mainnet EVM).
-- **In Progress:** Onboarding Base ecosystem dApps through the free developer verification tier.
-- **Planned:** Expanding VERA verification contracts across compatible EVM L2 nodes (e.g., Arbitrum).
-- **Planned:** Rollout of commercial API subscription tiers and execution of the $LAT Revenue Reinvestment Program.
-
----
-
-### ⚙️ Smart Contract Reference (Base Mainnet)
-
-- **Network:** Base Mainnet (Chain ID: `8453` / `0x2105`)
-- **Contract Address:** [`0x34233747E842082fCfeAC2f248159EcB4a6c6f04`](https://basescan.org/address/0x34233747E842082fCfeAC2f248159EcB4a6c6f04)
-- **Core Interface:** `commitProof(string requestId, address userAddress, string proofHash, string polyMapping)`
-
----
-© 2026 Lattice Labs. All rights reserved. Selected implementation details remain proprietary.
+© 2026 Lattice Labs. Selected implementation details remain proprietary.
