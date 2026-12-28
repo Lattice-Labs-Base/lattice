@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-j4NHef9r355H7Rpnz5f/Nf5+kR5t3oKl7AjCItlDXFY='; style-src 'unsafe-inline'; connect-src https://vera-v6-api.onrender.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>VERA V6 · PQC決済証明</title>
+<style>
+:root{color-scheme:dark;--bg:#0e151c;--panel:#151f29;--line:#304451;--ink:#edf5f8;--muted:#a3b8c5;--mint:#81ebc3;--red:#ffadb0}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;font-size:16px;line-height:1.6}main{max-width:720px;margin:auto;padding:24px max(16px,env(safe-area-inset-right)) 44px max(16px,env(safe-area-inset-left))}.brand{font-size:13px;font-weight:800;letter-spacing:.12em;color:var(--mint)}h1{font-size:clamp(28px,7vw,42px);line-height:1.15;margin:18px 0 8px}h2{font-size:20px;margin:0 0 14px}.sub{color:var(--muted);margin:0 0 24px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;margin:16px 0}p{margin:8px 0 14px}.muted{color:var(--muted);font-size:14px}.notice{border-left:3px solid var(--mint);padding-left:12px}.field{display:block;margin:12px 0 15px}input[type=file]{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--ink);font-size:16px;min-height:48px}input::file-selector-button{background:#253b47;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin-right:8px;font-size:14px}button{width:100%;background:var(--mint);color:#09271f;border:0;border-radius:11px;font-size:17px;font-weight:800;min-height:52px;padding:12px;cursor:pointer}button:disabled{opacity:.42;cursor:not-allowed}button.secondary{background:#263845;color:var(--ink);margin-top:12px}dl{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;margin:12px 0}dt{color:var(--muted);font-size:13px}dd{margin:0 0 8px;font-size:15px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.status{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0 0;overflow-wrap:anywhere}.status.ok{color:var(--mint);border-color:#397c66}.status.error{color:var(--red);border-color:#914e59}.status.busy{color:#ffe5a0}a{color:var(--mint);font-weight:700;overflow-wrap:anywhere}pre{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--bg);border-radius:9px}details summary{cursor:pointer;color:var(--muted)}[hidden]{display:none!important}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #f4d56c;outline-offset:3px}
+</style>
+</head>
+<body>
+<main>
+<div class="brand">◇ LATTICE LABS / VERA V6</div>
+<h1>PQC決済証明</h1>
+<p class="sub">Base Sepolia · ML-DSA-87 · 読み取り専用</p>
+<p class="notice">決済ページで保存した検証結果JSONを選択してください。Go APIがオンチェーン決済の履歴を照合します。ウォレット接続・新規署名・送金は不要です。</p>
+<section class="panel">
+<h2>決済証明を確認</h2>
+<label class="field" for="proof">決済の検証結果JSON</label>
+<input id="proof" type="file" accept=".json,application/json">
+<p class="muted">既に公開された決済の署名とTxハッシュのみを送信します。秘密鍵、暗号化Backup、パスフレーズは選択しないでください。</p>
+<dl id="selection" hidden>
+<dt>ファイル</dt><dd id="filename"></dd>
+<dt>決済Tx</dt><dd id="selectedTx"></dd>
+<dt>決済額 / Nonce</dt><dd id="selectedAmount"></dd>
+</dl>
+<button id="run" disabled>決済証明を検証</button>
+<div class="status" id="status" role="status" aria-live="polite">決済ページの検証結果JSONを選択してください。</div>
+</section>
+<section class="panel" id="result" hidden>
+<h2>オンチェーンPQC決済：PASS</h2>
+<dl>
+<dt>決済額</dt><dd id="outAmount"></dd>
+<dt>Buyer</dt><dd id="outBuyer"></dd>
+<dt>Vault</dt><dd id="outVault"></dd>
+<dt>Recipient</dt><dd id="outRecipient"></dd>
+<dt>決済Nonce / 鍵Epoch（決済当時）</dt><dd id="outNonce"></dd>
+<dt>実測Gas</dt><dd id="outGas"></dd>
+<dt>L2ブロック / 確認数</dt><dd id="outBlock"></dd>
+<dt>Payload SHA-256</dt><dd id="outPayload"></dd>
+<dt>確認範囲</dt><dd>Base L2 RPCの正準履歴。Ethereum L1の最終確定は未検証。</dd>
+</dl>
+<a id="scan" target="_blank" rel="noopener noreferrer">BaseScanで決済を確認</a>
+<button class="secondary" id="save">検証結果JSONを保存</button>
+<details><summary>API応答の詳細</summary><pre id="raw"></pre></details>
+</section>
+<p class="muted">このページは固定済みのSepoliaテストVault・Epoch 1・0.01 vTEST専用です。過去の決済の証明であり、新しい決済許可ではありません。旧PaymentGateのAttestationとは別の検証です。</p>
+</main>
+<script>
+"use strict";
+const API="https://vera-v6-api.onrender.com/v1/verify/pq-settlement";
+const CHAIN="84532", BUYER="0xe5b8c0fee774450f2ec628a006563989854e8291", RECIPIENT="0x0a92721fccf9cd90cab0de0e8db8b9354374151f", VAULT="0x7e60d8e9c380ad91b16667870d50ecf60e4318e2", TOKEN="0x77b0aefdb872e9c5a3a6f5e9bacf932770f67ecc", KEY="0x354a85fcfc1cb7b4ef71b176d655d0125a67136bbb63a5a0765277b71a6097b9";
+const SIGNED_FORMAT="VERA-V6-PQ-SEPOLIA-SIGNED-1";
+const FILE_FORMATS=new Set(["VERA-V6-PQ-SEPOLIA-FIRST-PAYMENT-EVIDENCE-1","VERA-V6-PQ-SEPOLIA-PAYMENT-EVIDENCE-1"]);
+const signedFields=["format","payload","walletSignatureHex","signatureHex","payloadHash","keyHash"];
+const payloadFields=["protocolVersion","algorithm","requestId","orderId","chainId","buyer","merchant","paymentContract","assetAddress","amount","recipient","calldataHash","nonce","deadline","publicKeyId","walletAuthorizationDigest"];
+const maxUint64=(1n<<64n)-1n;
+const el=id=>document.getElementById(id);
+const object=o=>o!==null&&typeof o==="object"&&!Array.isArray(o);
+const exact=(o,fields)=>object(o)&&Object.keys(o).length===fields.length&&fields.every(k=>Object.prototype.hasOwnProperty.call(o,k));
+const hex=(v,n)=>typeof v==="string"&&v.length===2+n*2&&/^0x[0-9a-fA-F]+$/.test(v);
+const decimal=v=>typeof v==="string"&&v.length<=20&&/^(0|[1-9][0-9]*)$/.test(v)&&BigInt(v)<=maxUint64;
+const lower=v=>typeof v==="string"?v.toLowerCase():"";
+function requireThat(ok,message){if(!ok)throw new Error(message)}
+function readEvidence(text){
+ const f=JSON.parse(text);
+ requireThat(object(f),"JSON形式が正しくありません。");
+ let tx;
+ if(FILE_FORMATS.has(f.format)){
+  requireThat(String(f.chainId)===CHAIN&&lower(f.vault)===VAULT,"指定のBase Sepolia Vaultの決済証明ではありません。");
+  tx=f.txHash;
+ }else{
+  requireThat(exact(f,["transactionHash","signed"]),"決済ページで保存した検証結果JSONを選択してください。");
+  tx=f.transactionHash;
+ }
+ const s=f.signed;
+ requireThat(hex(tx,32)&&exact(s,signedFields)&&s.format===SIGNED_FORMAT&&hex(s.walletSignatureHex,65)&&hex(s.signatureHex,4627)&&hex(s.payloadHash,32)&&lower(s.keyHash)===KEY,"署名・Txハッシュの形式が正しくありません。");
+ const p=s.payload;
+ requireThat(exact(p,payloadFields)&&payloadFields.every(k=>typeof p[k]==="string"),"署名済みPayloadの形式が正しくありません。");
+ requireThat(p.protocolVersion==="6.0.0"&&p.algorithm==="ML-DSA-87"&&p.chainId===CHAIN&&p.buyer===BUYER&&p.merchant===RECIPIENT&&p.recipient===RECIPIENT&&p.paymentContract===VAULT&&p.assetAddress===TOKEN&&p.amount==="10000"&&p.publicKeyId==="vera-jcs-key-1"&&decimal(p.nonce)&&BigInt(p.nonce)<maxUint64&&decimal(p.deadline)&&BigInt(p.deadline)>0n&&hex(p.calldataHash,32)&&hex(p.walletAuthorizationDigest,32)&&/^[A-Za-z0-9._:-]{1,128}$/.test(p.requestId)&&/^[A-Za-z0-9._:-]{1,128}$/.test(p.orderId),"今回の固定テスト決済の範囲外です。");
+ // Do not send other fields in the outer evidence JSON. It is not trusted.
+ return {transactionHash:lower(tx),signed:s};
+}
+function verifyResponse(r,q){
+ const p=q.signed.payload;
+ requireThat(object(r)&&r.valid===true&&r.verification==="VERIFIED_ONCHAIN_PQC_SETTLEMENT"&&r.chainId===CHAIN&&lower(r.transactionHash)===q.transactionHash&&lower(r.payloadHash)===lower(q.signed.payloadHash)&&r.buyer===p.buyer&&r.vault===p.paymentContract&&r.token===p.assetAddress&&r.recipient===p.recipient&&r.amountRaw===p.amount&&r.epoch==="1"&&r.nonceBefore===p.nonce&&r.nonceAfter===(BigInt(p.nonce)+1n).toString()&&decimal(r.blockNumber)&&BigInt(r.blockNumber)>0n&&hex(r.blockHash,32)&&decimal(r.gasUsed)&&BigInt(r.gasUsed)>0n&&Number.isSafeInteger(r.confirmations)&&r.confirmations>=3&&["direct","metamask-delegated"].includes(r.mode)&&r.finality==="L2_RPC_CANONICAL"&&r.l1FinalityVerified===false&&!Object.prototype.hasOwnProperty.call(r,"settlementEligible")&&!Object.prototype.hasOwnProperty.call(r,"attestation"),"API応答が選択した決済証明と一致しません。");
+ return r;
+}
+let selected=null,verified=null,generation=0,controller=null;
+function setStatus(message,kind=""){el("status").textContent=message;el("status").className="status"+(kind?" "+kind:"")}
+function clearResult(){verified=null;el("result").hidden=true;el("scan").removeAttribute("href");el("raw").textContent=""}
+async function loadFile(){
+ const current=++generation;
+ if(controller){controller.abort();controller=null}
+ selected=null;clearResult();el("selection").hidden=true;el("run").disabled=true;el("run").textContent="決済証明を検証";
+ const f=el("proof").files[0];
+ if(!f){setStatus("決済の検証結果JSONを選択してください。");return}
+ try{
+  requireThat(f.size>0&&f.size<=65536,"64KB以内の決済証明JSONを選択してください。");
+  const q=readEvidence(await f.text());
+  if(current!==generation)return;
+  selected=q;
+  el("filename").textContent=f.name;
+  el("selectedTx").textContent=q.transactionHash;
+  el("selectedAmount").textContent="0.01 vTEST / "+q.signed.payload.nonce;
+  el("selection").hidden=false;el("run").disabled=false;
+  setStatus("JSONを確認しました。決済証明を検証してください。");
+ }catch(e){if(current===generation)setStatus(e.message||"JSONを読み込めません。","error")}
+}
+function httpError(status){
+ if(status===404)return "PQC検証APIが未有効化、または未反映です。";
+ if(status===429)return "検証処理が混み合っています。少し待って再試行してください。";
+ if(status===503)return "履歴RPCまたはAPIが利用できません。決済を再送せず、検証のみ再試行してください。";
+ if(status===422)return "決済証明の照合に失敗しました。対象の検証結果JSONを確認してください。";
+ if(status===400||status===413||status===415)return "APIがJSONの形式を拒否しました。";
+ return "検証APIでエラーが発生しました (HTTP "+status+")。";
+}
+async function runVerification(){
+ if(!selected||controller)return;
+ const q=selected,current=generation,ctrl=new AbortController();
+ controller=ctrl;clearResult();el("run").disabled=true;el("run").textContent="検証中…";
+ setStatus("Base Sepoliaの決済履歴を照合しています。","busy");
+ const timer=setTimeout(()=>ctrl.abort(),55000);
+ try{
+  const res=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(q),credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:ctrl.signal});
+  if(!res.ok)throw new Error(httpError(res.status));
+  const raw=await res.text();
+  requireThat(raw.length<=65536,"検証APIの応答サイズが不正です。");
+  const r=verifyResponse(JSON.parse(raw),q);
+  if(current!==generation)return;
+  requireThat(!ctrl.signal.aborted,"検証がタイムアウトしました。");
+  verified=r;
+  el("outAmount").textContent="0.010000 vTEST";
+  el("outBuyer").textContent=r.buyer;
+  el("outVault").textContent=r.vault;
+  el("outRecipient").textContent=r.recipient;
+  el("outNonce").textContent=r.nonceBefore+" → "+r.nonceAfter+" / Epoch "+r.epoch;
+  el("outGas").textContent=BigInt(r.gasUsed).toLocaleString("ja-JP");
+  el("outBlock").textContent=r.blockNumber+" / "+r.confirmations.toLocaleString("ja-JP");
+  el("outPayload").textContent=r.payloadHash;
+  el("scan").href="https://sepolia.basescan.org/tx/"+r.transactionHash.toLowerCase();
+  el("raw").textContent=JSON.stringify(r,null,2);el("result").hidden=false;
+  setStatus("決済証明の照合に成功しました。新しい決済は送信していません。","ok");
+ }catch(e){
+  if(current===generation){
+   const msg=ctrl.signal.aborted?"検証がタイムアウトしました。決済を再送せず、検証のみ再試行してください。":e.name==="TypeError"?"APIに接続できません。起動状態・通信・CORS設定を確認してください。":e.message;
+   setStatus(msg||"検証に失敗しました。","error");
+  }
+ }finally{
+  clearTimeout(timer);
+  if(current===generation){controller=null;el("run").disabled=!selected;el("run").textContent="決済証明を検証"}
+ }
+}
+function saveResult(){
+ if(!verified)return;
+ const a=document.createElement("a");
+ const u=URL.createObjectURL(new Blob([JSON.stringify(verified,null,2)+"\n"],{type:"application/json"}));
+ a.href=u;a.download="vera-pq-sepolia-public-verification.json";document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(u),30000);
+}
+el("proof").addEventListener("change",loadFile);
+el("run").addEventListener("click",runVerification);
+el("save").addEventListener("click",saveResult);
+</script>
+</body>
+</html>
