@@ -1,10 +1,10 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-DJSfSZb5qJaY5LXFht4yJJw7abe6rbZNIgBzzASsuhQ=' 'sha256-+9i83YG2acbRj90QMlOeeBVOUekx/+d7722QRtBjDxM=' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src https://mainnet.base.org https://base-rpc.publicnode.com; img-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-DJSfSZb5qJaY5LXFht4yJJw7abe6rbZNIgBzzASsuhQ=' 'sha256-tvDA1q3udAaHrXzBUfJdpCAR18jY3M/1qaTi+59KjjY=' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src https://mainnet.base.org https://base-rpc.publicnode.com; img-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
 <meta name="referrer" content="no-referrer"><title>VERA V6 · 初回決済署名・仮想実行</title><style>
 :root{color-scheme:dark;--bg:#0b141c;--panel:#11202c;--line:#28404f;--ink:#eaf4f7;--muted:#a0b8c5;--mint:#60e0c1;--bad:#ff9696;--warn:#ffcf7c}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:760px;margin:auto;padding:24px 16px 64px}h1{font-size:28px;line-height:1.25;margin:10px 0}h2{font-size:20px;margin:0 0 10px}.muted{color:var(--muted)}.good{color:var(--mint)}.bad{color:var(--bad)}.warn{color:var(--warn)}section{padding:20px;margin:16px 0;background:var(--panel);border:1px solid var(--line);border-radius:16px}label{display:block;font-weight:650;margin:14px 0 6px}select,input:not([type=checkbox]),button{width:100%;font:inherit;min-height:48px;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--ink);background:var(--bg)}button{background:var(--mint);color:#07241f;font-weight:750;border:0;margin-top:14px}button:disabled{opacity:.42}input[type=checkbox]{width:21px;height:21px;vertical-align:middle;accent-color:var(--mint);flex:none}.check{display:flex;align-items:flex-start;gap:10px;font-weight:500}dt{color:var(--muted);font-size:14px;margin-top:10px}dd{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace;font-size:14px}p{margin:8px 0}code{overflow-wrap:anywhere}input[type=file]{font-size:14px}[hidden]{display:none!important}
 </style></head>
-<body><main><p class="muted">VERA V6 PQ · BASE MAINNET</p><h1>初回USDC決済<br>仮想実行・実決済</h1><p class="warn">このページは初回実決済専用です。仮想実行・入金・決済は独立した操作です。最初の2署名は資金送信ではありませんが、入金と決済は実際のMainnetトランザクションです。Vaultに通常の引出し・返金機能はありません。期限とバックアップを確認し、同じページを複数タブで開かないでください。</p><p class="muted">初回実決済専用 · 0.000001 USDC · Buyerのみ</p><p id="status" role="status">WASM準備中…</p>
+<body><main><p class="muted">VERA V6 PQ · BASE MAINNET</p><h1>初回USDC決済<br>仮想実行・実決済</h1><p class="warn">このページは初回実決済専用です。仮想実行・入金・決済は独立した操作です。最初の2署名は資金送信ではありませんが、入金と決済は実際のMainnetトランザクションです。Vaultに通常の引出し・返金機能はありません。期限とバックアップを確認し、同じページを複数タブで開かないでください。</p><p class="muted">初回実決済専用 · 0.000001 USDC · Buyerのみ · 仮想Gas枠調整済み</p><p id="status" role="status">WASM準備中…</p>
 <section><h2>1. 固定計画</h2><dl><dt>金額</dt><dd>0.000001 USDC（raw 1）</dd><dt>Buyer</dt><dd id="buyer">—</dd><dt>受取人</dt><dd id="recipient">—</dd><dt>Vault</dt><dd id="vault">—</dd><dt>決済期限（JST）</dt><dd id="deadline">—</dd><dt>決済Nonce / Epoch</dt><dd>0 / 1</dd><dt>計画SHA-256</dt><dd id="planhash">—</dd><dt>Payload SHA-256</dt><dd id="payloadhash">—</dd></dl><button id="connect" disabled>MetaMask（Buyer）に接続</button><button id="switch" disabled>Base Mainnetに切替</button><button id="check" disabled>両RPCで最新状態を確認</button><p id="state" class="muted">未確認</p></section>
 <section><h2>2. 署名のみ</h2><label for="pqfile">オフラインTransaction署名JSON</label><input type="file" id="pqfile" accept=".json,application/json"><p id="pqstatus">未選択</p><label for="walletfile">保存済みBuyer署名JSON（ある場合・再署名不要）</label><input type="file" id="walletfile" accept=".json,application/json" disabled><label class="check"><input type="checkbox" id="walletack"><span>上の宛先・金額・期限を確認しました。BuyerのEIP-712決済承認署名を1件だけ作成します。資金送信ではありません。</span></label><button id="walletsign" disabled>MetaMaskでEIP-712署名</button><p id="walletstatus">未署名</p><button id="walletsave" disabled>Buyer署名JSONを端末に保存</button><p class="warn">両署名は決済の承認情報です。署名ファイルは端末内で保存し、チャットやGitHubにアップロードしないでください。</p></section>
 <section><h2>3. 仮想入金・仮想決済</h2><label for="payer">仮想取引の送信元（入金と決済共通）</label><select id="payer"><option value="buyer">Buyer（Nonce 63 → 64）</option></select><label class="check"><input type="checkbox" id="disclose"><span>この決済を検証する意思があり、PublicNodeへ正確な署名付きCalldataを仮想実行のために送信すること、後から第三者が同じ決済を提出できる可能性を理解しました。</span></label><button id="simulate" disabled>署名付き2件を仮想実行（送信なし）</button><p id="simulation" class="muted">未実行</p><dl><dt>仮想入金 Gas</dt><dd id="fundgas">—</dd><dt>仮想決済 Gas</dt><dd id="settlegas">—</dd><dt>予定Gas limit（入金 / 決済）</dt><dd id="limits">—</dd><dt>2件の参考概算費用（L1/operator試算込み）</dt><dd id="cost">—</dd><dt>署名付き決済Calldata SHA-256</dt><dd id="datahash">—</dd></dl><button id="save" disabled>公開検証結果JSONを保存</button><p class="warn">仮想実行PASSだけでは実入金・実決済の承認になりません。証跡には署名・Calldataそのものを含めません。</p></section><section><h2>4. 実入金（1件のみ）</h2>
@@ -790,6 +790,19 @@ function exactLogs(logs,want){
  requireOK(equal(actual,want),"仮想イベント不一致")
 }
 function tx(f,to,n,gas,price,data){return {from:f,to,nonce:hx(n),value:"0x0",gas:hx(gas),gasPrice:hx(price),data}}
+// Only the virtual settlement gas ceiling is adaptive; the actual fee quote,
+ // signature verification, exact calls, logs, poststate and real receipt guards are unchanged.
+ // Reserve the maximum funding and six observer call gas limits plus 5% execution headroom.
+function virtualGasBudget(balance,price){
+ const other=200000n+6n*150000n;
+ requireOK(balance>0n&&price>0n,"仮想gas見積不正");
+ for(const cap of [16000000n,12000000n,10000000n,8000000n]){
+  const maximum=price*(cap+other),reserve=(maximum*105n+99n)/100n;
+  if(balance>reserve)return {cap,maximum,reserve};
+ }
+ const minimum=(price*(8000000n+other)*105n+99n)/100n;
+ throw Error("仮想gas枠に対するETH不足（残高 "+eth(balance)+" / 試算必要額 "+eth(minimum)+"）。価格低下後に再確認してください。")
+}
 async function virtual(){
  requireOK(!lockRead(),"実行記録あり。仮想再実行／再入金禁止");resetQuotes();evidence=null;for(const id of ["fundgas","settlegas","limits","cost","datahash"])$(id).textContent="—";$("simulation").textContent="再検証中";$("simulation").className="muted";
  requireOK(PQ&&WALLET&&$("disclose").checked&&VERIFIER.verify(PQ.raw)&&VERIFIER.wallet(WALLET.signature),"署名/同意が不足");let v=version;
@@ -799,7 +812,7 @@ async function virtual(){
  let price=x.rows.map(y=>BigInt(y.price)).reduce((a,b)=>a>b?a:b)*2n;
  price=price>BigInt(pin.baseFee)*2n?price:BigInt(pin.baseFee)*2n;
  let fd=fundingData(),sd=settleData(WALLET.signature,PQ.signature);
- requireOK(BigInt(r.eth)>price*16200000n,"仮想gas上限に対するETH不足");
+ const budget=virtualGasBudget(BigInt(r.eth),price);
  let amount=BigInt(PAY.payment.amount);
  const checks=[
    [PAY.token,"balanceOf(address)",[addrWord(f)],BigInt(r.usdc)-amount],
@@ -808,14 +821,14 @@ async function virtual(){
    [PAY.vault,"nextNonce()",[],1n],
    [PAY.registry,"epoch()",[],1n],[PAY.registry,"active()",[],1n]
  ];
- const seq=[{calls:[tx(f,PAY.token,n,200000n,price,fd)]},{calls:[tx(f,PAY.vault,n+1n,16000000n,price,sd)]},
+ const seq=[{calls:[tx(f,PAY.token,n,200000n,price,fd)]},{calls:[tx(f,PAY.vault,n+1n,budget.cap,price,sd)]},
    {calls:checks.map(([to,sig,args],i)=>tx(f,to,n+2n+BigInt(i),150000n,price,CFG.selectors[sig]+args.join("")))}];
  // Explicit simulated header times: no account/storage/state override.
  // Some PublicNode backends return identical timestamps without this field.
  const blockTimes=seq.map((_,i)=>BigInt(pin.timestamp)+2n*BigInt(i+1));
  requireOK(blockTimes[2]<BigInt(PAY.payment.deadline)&&blockTimes[2]<BigInt(PAY.keyExpires),"仮想時刻が決済/鍵期限外");
  seq.forEach((b,i)=>{b.blockOverrides={time:hx(blockTimes[i])}});
- $("simulation").textContent="PublicNodeで実状態の仮想入金・仮想決済を検証中…";
+ $("simulation").textContent="PublicNodeで実状態の仮想入金・仮想決済を検証中…（仮想決済Gas枠 "+budget.cap.toString()+"）";
  const sim=await rpc(RPCS[1],"eth_simulateV1",[{blockStateCalls:seq,validation:true,traceTransfers:false},hx(pin.number)]);
  requireOK(Array.isArray(sim)&&sim.length===3,"仮想ブロック件数不一致");let prev=pin.hash,ts=BigInt(pin.timestamp);
  for(let i=0;i<3;i++){let b=sim[i];requireOK(q(b.number)===BigInt(pin.number)+BigInt(i+1),"仮想ブロック番号不一致 #"+(i+1));
@@ -827,7 +840,7 @@ async function virtual(){
  exactLogs(fcall.logs,[expectedLogs(PAY.token,"transfer",f,PAY.vault,amount)]);
  exactLogs(scall.logs,[expectedLogs(PAY.token,"transfer",PAY.vault,PAY.recipient,amount),expectedLogs(PAY.vault,"settled",null,null,amount)]);
  for(let i=0;i<checks.length;i++){let c=sim[2].calls[i];requireOK(word(c.returnData)===checks[i][3]&&Array.isArray(c.logs)&&c.logs.length===0&&q(c.gasUsed)<=150000n,"仮想事後状態不一致")}
- let fg=q(fcall.gasUsed),sg=q(scall.gasUsed);requireOK(fg<=200000n&&sg<=16000000n,"virtual gas範囲外");
+ let fg=q(fcall.gasUsed),sg=q(scall.gasUsed);requireOK(fg<=200000n&&sg<=budget.cap,"virtual gas範囲外");
  let fl=(fg*125n+99n)/100n+5000n,sl=(sg*125n+99n)/100n+50000n;
  requireOK(fl<=200000n&&sl<=16000000n,"gas limit余裕不足");
  let tip=1000000n;
@@ -839,9 +852,9 @@ async function virtual(){
  for(const p of RPCS){requireOK(equal(await getBlock(p,hx(pin.number)),pin)&&await nonce(p,f,"latest")===n&&await nonce(p,f,"pending")===n,"実ネットワークが変化しました");
  requireOK(word(await call(p,PAY.token,"balanceOf(address)",[addrWord(f)],"latest"))===BigInt(r.usdc)&&word(await call(p,PAY.token,"balanceOf(address)",[addrWord(PAY.recipient)],"latest"))===BigInt(r.recipient),"実USDC残高変化")}
  requireOK(v===version&&timeOK()&&fresh(pin),"確認中の状態/期限変化");
- evidence={format:"VERA-V6-PQ-MAINNET-FIRST-PAYMENT-VIRTUAL-EVIDENCE-1",status:"PASS_SIGNED_VIRTUAL_FUNDING_AND_SETTLEMENT",planSHA256:PAY_SHA,payloadSHA256:PAY.payloadSHA256,chainId:8453,pin,provider:"PublicNode",dualReadOnly:"PASS",simulationBlockTimeOverrides:blockTimes.map(String),simulationAccountStorageOverrides:false,payerRole:payerRole(),payer:f,fundingNonce:n.toString(),settlementNonce:(n+1n).toString(),amountRaw:PAY.payment.amount,recipient:PAY.recipient,vault:PAY.vault,deadline:PAY.payment.deadline,sourceUSDCRaw:r.usdc,recipientUSDCRaw:r.recipient,sourceETHWei:r.eth,localPQ:"PASS",localWallet:"PASS",fundingInputSHA256:await sha(bytes(fd)),settlementInputSHA256:await sha(bytes(sd)),fundingGas:fg.toString(),settlementGas:sg.toString(),fundingGasLimitHint:fl.toString(),settlementGasLimitHint:sl.toString(),maxFeePerGasSampleWei:price.toString(),maxPriorityFeePerGasSampleWei:tip.toString(),feeSamples:{funding:fFees,settlement:sFees},indicativeCostWei:cost.toString(),indicativeCeilingWei:ceiling.toString(),virtualTransferEvents:"PASS",virtualSettledEvent:"PASS",virtualPostState:{sourceUSDCRaw:(BigInt(r.usdc)-amount).toString(),vaultUSDCRaw:"0",recipientUSDCRaw:(BigInt(r.recipient)+amount).toString(),paymentNonce:1,epoch:1},actual:{vaultUSDCRaw:"0",paymentNonce:0,epoch:1},fundingApproved:false,paymentApproved:false,broadcast:false,l1FinalityVerified:false};
+ evidence={format:"VERA-V6-PQ-MAINNET-FIRST-PAYMENT-VIRTUAL-EVIDENCE-1",status:"PASS_SIGNED_VIRTUAL_FUNDING_AND_SETTLEMENT",planSHA256:PAY_SHA,payloadSHA256:PAY.payloadSHA256,chainId:8453,pin,provider:"PublicNode",dualReadOnly:"PASS",simulationBlockTimeOverrides:blockTimes.map(String),simulationAccountStorageOverrides:false,simulationSettlementGasCap:budget.cap.toString(),simulationMaximumExecutionCostWei:budget.maximum.toString(),simulationExecutionReserveWei:budget.reserve.toString(),payerRole:payerRole(),payer:f,fundingNonce:n.toString(),settlementNonce:(n+1n).toString(),amountRaw:PAY.payment.amount,recipient:PAY.recipient,vault:PAY.vault,deadline:PAY.payment.deadline,sourceUSDCRaw:r.usdc,recipientUSDCRaw:r.recipient,sourceETHWei:r.eth,localPQ:"PASS",localWallet:"PASS",fundingInputSHA256:await sha(bytes(fd)),settlementInputSHA256:await sha(bytes(sd)),fundingGas:fg.toString(),settlementGas:sg.toString(),fundingGasLimitHint:fl.toString(),settlementGasLimitHint:sl.toString(),maxFeePerGasSampleWei:price.toString(),maxPriorityFeePerGasSampleWei:tip.toString(),feeSamples:{funding:fFees,settlement:sFees},indicativeCostWei:cost.toString(),indicativeCeilingWei:ceiling.toString(),virtualTransferEvents:"PASS",virtualSettledEvent:"PASS",virtualPostState:{sourceUSDCRaw:(BigInt(r.usdc)-amount).toString(),vaultUSDCRaw:"0",recipientUSDCRaw:(BigInt(r.recipient)+amount).toString(),paymentNonce:1,epoch:1},actual:{vaultUSDCRaw:"0",paymentNonce:0,epoch:1},fundingApproved:false,paymentApproved:false,broadcast:false,l1FinalityVerified:false};
  $("fundgas").textContent=fg.toString();$("settlegas").textContent=sg.toString();$("limits").textContent=fl+" / "+sl;$("cost").textContent=eth(cost);$("datahash").textContent=evidence.settlementInputSHA256;
- $("simulation").textContent="PASS · 仮想入金/決済 2/2 · 事後状態 6/6 · 実Vault USDC 0";$("simulation").className="good";status("実入金はまだ行われていません。公開証跡だけ保存してください。","good")
+ $("simulation").textContent="PASS · 仮想入金/決済 2/2 · 事後状態 6/6 · 実Vault USDC 0 · 仮想決済Gas枠 "+budget.cap.toString();$("simulation").className="good";status("実入金はまだ行われていません。公開証跡だけ保存してください。","good")
 }
 // Execute only the exact first payment (Buyer funding + Buyer settlement).
 // Never send automatically; storage records only public tx hashes and input digests.
