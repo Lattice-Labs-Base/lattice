@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-NF318ZWJujb8p+VuNAfFC0vN87Rgl6RrkF1GCM3ODSg='; style-src 'unsafe-inline'; connect-src https://mainnet.base.org https://base-rpc.publicnode.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-IOrXTvQgPu71bLBHi6iynNXbfgP8U2a/z7ce8v2EXZ8='; style-src 'unsafe-inline'; connect-src https://mainnet.base.org https://base-rpc.publicnode.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>VERA V6 PQ · Mainnet Epoch 2 Key Registration</title>
 <style>
 :root{color-scheme:dark;--bg:#09131d;--panel:#111f2b;--line:#2a3e4b;--text:#e8f3f6;--muted:#9fb6c4;--accent:#61e0bd;--warm:#ffcf78;--bad:#ff9b9b}
@@ -25,6 +25,7 @@
 <p class="muted">直前のReceiptが両RPCで検証済みになるまで、次のNonceを使えません。送信済みのTx hashは自動記録されます。過去の送信を復元する場合だけ貼り付けてください。</p>
 <div id="steps"></div>
 <button class="secondary" id="check" disabled>最新状態・Receipt・手数料を確認</button>
+        <p class="muted">RPC制限対策版：両RPCを順番に読み取ります。確認に時間がかかる場合があります。連打せずお待ちください。</p>
 <div id="status" role="status" aria-live="polite">初期化中…</div>
 </section>
 <section>
@@ -97,11 +98,64 @@ function renderSteps(){const el=$("steps");el.replaceChildren();let s=saved();PL
  let link=document.createElement("a");link.id="link"+i;link.target="_blank";link.rel="noopener noreferrer";link.style.display="none";link.textContent="BaseScanでReceipt確認";
  div.append(row,input,link);el.append(div);
 })}
-async function rpc(provider,method,params){
- requireOK(ALLOWED.has(method),"許可されていないRPC要求");let id=++serial,ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),30000);
- try{let r=await fetch(provider[1],{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id,method,params}),cache:"no-store",signal:ctl.signal});
- requireOK(r.ok,provider[0]+" HTTP "+r.status);let j=await r.json();requireOK(j&&j.jsonrpc==="2.0"&&j.id===id&&!j.error&&Object.hasOwn(j,"result"),provider[0]+" "+method+" が失敗しました");return j.result
- }catch(e){throw new Error(provider[0]+" · "+method+": "+(e.name==="AbortError"?"タイムアウト":e.message))}finally{clearTimeout(timer)}
+// Read-only RPC calls are queued per provider, never sent in bursts.
+// Keep both original providers, all checks, and the same wallet-send path.
+const rpcLanes=new Map(RPCS.map(p=>[p[1],{tail:Promise.resolve(),next:0,interval:p[0]==="Base official"?500:300,blockedUntil:0}]));
+function rpcSleep(ms){return new Promise(resolve=>setTimeout(resolve,Math.max(0,ms)))}
+async function rpcAll(tasks){
+ const results=await Promise.allSettled(tasks);
+ const failure=results.find(r=>r.status==="rejected");
+ if(failure)throw failure.reason;
+ return results.map(r=>r.value);
+}
+function retryDelay(header,attempt){
+ let ms=0;
+ if(typeof header==="string"&&header.trim()!==""){
+  if(/^\d+(?:\.\d+)?$/.test(header.trim()))ms=Number(header)*1000;
+  else {const date=Date.parse(header);if(Number.isFinite(date))ms=Math.max(0,date-Date.now())}
+ }
+ return Math.max(2000*2**attempt,ms);
+}
+function isRateLimit(j){
+ let e=j&&j.error;if(!e)return false;
+ return Number(e.code)===429||Number(e.code)===-32005||/rate.?limit|too many requests|request limit exceeded/i.test(String(e.message||""));
+}
+async function rpcAttempt(provider,method,params,lane){
+ for(let attempt=0;attempt<4;attempt++){
+  requireOK(Date.now()>=lane.blockedUntil,provider[0]+" RPC制限中。しばらく待って再確認してください");
+  await rpcSleep(lane.next-Date.now());
+  let id=++serial,ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),30000);
+  lane.next=Date.now()+lane.interval;
+  let wait=null;
+  try{
+   let r=await fetch(provider[1],{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id,method,params}),cache:"no-store",signal:ctl.signal});
+   if(r.status===429) wait=retryDelay(r.headers.get("Retry-After"),attempt);
+   else{
+    requireOK(r.ok,provider[0]+" HTTP "+r.status);
+    let j=await r.json();
+    requireOK(j&&j.jsonrpc==="2.0"&&j.id===id,provider[0]+" RPC応答ID不一致");
+    if(isRateLimit(j))wait=retryDelay(r.headers.get("Retry-After"),attempt);
+    else {requireOK(!j.error&&Object.hasOwn(j,"result"),provider[0]+" "+method+" が失敗しました");return j.result}
+   }
+  }catch(e){throw new Error(provider[0]+" · "+method+": "+(e.name==="AbortError"?"タイムアウト":e.message))}
+  finally{clearTimeout(timer)}
+  lane.interval=Math.min(1200,Math.ceil(lane.interval*1.5));
+  lane.next=Math.max(lane.next,Date.now()+wait);
+  if(attempt===3||wait>30000){
+   lane.blockedUntil=Date.now()+Math.max(30000,wait);
+   throw new Error(provider[0]+" · "+method+": RPC 429（読取制限）。安全のため停止しました。時間を置いて再確認してください");
+  }
+  status(provider[0]+" の読取制限に対応中… "+Math.ceil(wait/1000)+"秒待機して再試行（"+(attempt+1)+"/3）。送信は行いません。","warn");
+ }
+ throw new Error("RPC再試行上限");
+}
+function rpc(provider,method,params){
+ requireOK(ALLOWED.has(method),"許可されていないRPC要求");
+ const lane=rpcLanes.get(provider[1]);
+ requireOK(lane&&RPCS.some(p=>p[0]===provider[0]&&p[1]===provider[1]),"未許可RPC");
+ const job=lane.tail.then(()=>rpcAttempt(provider,method,params,lane));
+ lane.tail=job.catch(()=>{});
+ return job;
 }
 async function rpcWallet(method,params=[]){requireOK(window.ethereum&&typeof ethereum.request==="function","MetaMask内ブラウザで開いてください");requireOK(["eth_chainId","eth_accounts","eth_requestAccounts","wallet_switchEthereumChain","eth_getTransactionCount","eth_sendTransaction"].includes(method),"未許可のウォレット要求");return ethereum.request({method,params})}
 function call(p,to,sig,args,tag){requireOK(Object.hasOwn(CFG.selectors,sig),"固定ABI以外の呼出");return rpc(p,"eth_call",[{to:addr(to),data:CFG.selectors[sig]+args.join("")},tag])}
@@ -110,10 +164,10 @@ function nonce(p,a,tag){return rpc(p,"eth_getTransactionCount",[addr(a),tag]).th
 async function getBlock(p,tag){let b=await rpc(p,"eth_getBlockByNumber",[tag,false]);requireOK(b&&b.hash,"ブロック取得失敗");let n=q(b.number);if(tag!=="latest")requireOK(n===q(tag),"ブロック番号不一致");return {number:n.toString(),hash:hash(b.hash),timestamp:q(b.timestamp).toString(),baseFee:q(b.baseFeePerGas).toString(),gasLimit:q(b.gasLimit).toString()}}
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 async function commonPin(){
- const chain=await Promise.all(RPCS.map(p=>rpc(p,"eth_chainId",[])));requireOK(chain.every(x=>q(x)===8453n),"Base Mainnet以外です");
- const heads=await Promise.all(RPCS.map(p=>getBlock(p,"latest")));let n=heads.map(b=>BigInt(b.number)).reduce((a,b)=>a<b?a:b)-2n;
+ const chain=await rpcAll(RPCS.map(p=>rpc(p,"eth_chainId",[])));requireOK(chain.every(x=>q(x)===8453n),"Base Mainnet以外です");
+ const heads=await rpcAll(RPCS.map(p=>getBlock(p,"latest")));let n=heads.map(b=>BigInt(b.number)).reduce((a,b)=>a<b?a:b)-2n;
  requireOK(n>=BigInt(PLAN.finalPin.number),"以前の最終pinより古いブロックです");
- const pins=await Promise.all(RPCS.map(p=>getBlock(p,hx(n))));requireOK(equal(pins[0],pins[1]),"RPC間のブロックが不一致です");
+ const pins=await rpcAll(RPCS.map(p=>getBlock(p,hx(n))));requireOK(equal(pins[0],pins[1]),"RPC間のブロックが不一致です");
  let age=Math.floor(Date.now()/1000)-Number(pins[0].timestamp);requireOK(age>=-10&&age<=180,"最新ブロックまたは端末時刻が不適切です");
  return pins[0]
 }
@@ -132,7 +186,7 @@ function verifyLogs(tx,logs,i){
  requireOK(seenRegistered&&(tx.part==="T"||seenCommit),"登録イベントが不足")
 }
 async function receipt(p,h,tx,pin,i,intent){
- const [r,t]=await Promise.all([rpc(p,"eth_getTransactionReceipt",[h]),rpc(p,"eth_getTransactionByHash",[h])]);
+ const [r,t]=await rpcAll([rpc(p,"eth_getTransactionReceipt",[h]),rpc(p,"eth_getTransactionByHash",[h])]);
  requireOK(r&&t,tx.name+"：Receipt未確認。再送せず待機してください");
  requireOK(hash(r.transactionHash)===h&&hash(t.hash)===h&&q(r.status)===1n,"送信失敗またはTx不一致："+tx.name);
  requireOK(addr(t.from)===tx.from&&addr(t.to)===tx.to&&addr(r.from)===tx.from&&addr(r.to)===tx.to&&q(t.nonce)===BigInt(tx.nonce)&&q(t.value)===0n&&String(t.input).toLowerCase()===tx.data&&r.contractAddress===null,tx.name+"：実送信内容不一致");
@@ -158,9 +212,9 @@ async function receipt(p,h,tx,pin,i,intent){
 }
 async function snapshot(p,pin,prefix,hashes,intents){
  const tag=hx(pin.number),factory=getContract("MLDSAKeyFactory"),reg=getContract("VERAPQVaultKeyRegistry"),vault=getContract("VERAPQJCSLifecycleVault"),root=getContract("VERAPQRootKey"),token=CFG.token.address,d=CFG.scope.deployer;
- for(let i=0;i<CFG.pins.length;i+=4)await Promise.all(CFG.pins.slice(i,i+4).map(async h=>{let b=await getBlock(p,hx(h.number));requireOK(b.hash===h.hash,"過去のcanonical pin不一致")}));
+ for(let i=0;i<CFG.pins.length;i+=4)await rpcAll(CFG.pins.slice(i,i+4).map(async h=>{let b=await getBlock(p,hx(h.number));requireOK(b.hash===h.hash,"過去のcanonical pin不一致")}));
  for(const prev of CFG.priorPayment){
-  let [t,r,b]=await Promise.all([rpc(p,"eth_getTransactionByHash",[prev.hash]),rpc(p,"eth_getTransactionReceipt",[prev.hash]),rpc(p,"eth_getBlockByNumber",[hx(prev.blockNumber),false])]);
+  let [t,r,b]=await rpcAll([rpc(p,"eth_getTransactionByHash",[prev.hash]),rpc(p,"eth_getTransactionReceipt",[prev.hash]),rpc(p,"eth_getBlockByNumber",[hx(prev.blockNumber),false])]);
   let idx=Number(q(r.transactionIndex));
   requireOK(hash(t.hash)===prev.hash&&hash(r.transactionHash)===prev.hash&&q(r.status)===1n&&hash(t.blockHash)===prev.blockHash&&hash(r.blockHash)===prev.blockHash&&hash(b.hash)===prev.blockHash&&q(t.blockNumber)===BigInt(prev.blockNumber)&&q(r.blockNumber)===BigInt(prev.blockNumber)&&q(t.transactionIndex)===BigInt(idx)&&idx>=0&&idx<b.transactions.length&&hash(b.transactions[idx])===prev.hash&&addr(t.from)===prev.sender&&addr(t.to)===prev.to&&q(t.nonce)===BigInt(prev.nonce)&&q(t.value)===0n&&await sha(bytes(t.input))===prev.inputSHA256,"初回決済の既存証跡不一致");
  }
@@ -179,7 +233,7 @@ async function snapshot(p,pin,prefix,hashes,intents){
  for(const [role,want] of Object.entries(CFG.token.roles))requireOK(wordAddr(await c(token,role+"()"))===want,"USDC role変更:"+role);
  for(const a of [d,CFG.scope.buyer,CFG.scope.recipient,vault])requireOK(word(await c(token,"isBlacklisted(address)",addrWord(a)))===0n,"USDC scopeのblacklist状態不一致");
  
- await Promise.all(CFG.oldData.map(async t=>{
+ await rpcAll(CFG.oldData.map(async t=>{
   let b=bytes(await code(p,t.address,tag));
   requireOK(b.length===t.codeBytes&&await sha(b)===t.codeSHA256&&await nonce(p,t.address,tag)===1n,"既存鍵データ変更："+t.name);
   let args=[numWord(2),hashWord(t.keyHash)];
@@ -247,7 +301,7 @@ async function accountCheck(){
 }
 async function assertLatestTarget(tx){
  const factory=getContract("MLDSAKeyFactory"),reg=getContract("VERAPQVaultKeyRegistry"),vault=getContract("VERAPQJCSLifecycleVault"),token=CFG.token.address;
- await Promise.all(RPCS.map(async p=>{
+ await rpcAll(RPCS.map(async p=>{
   let nextCode=bytes(await code(p,tx.expectedDataAddress,"latest"));
    const args=[numWord(2),hashWord(tx.keyHash)],prefix=tx.nonce-85;
    for(let i=0;i<3;i++){
@@ -273,7 +327,7 @@ async function audit(){
   requireOK(hashes[idx]&&(!s.pending.hash||hashes[idx]===s.pending.hash),"送信状態不明です。該当Tx hashを確認して入力してください。再送しないでください")
  }
  status("両RPCで現在ブロック・コード・Receiptを照合中…");
- let pin=await commonPin(),snapshots=await Promise.all(RPCS.map(p=>snapshot(p,pin,prefix,hashes,s.intents)));
+ let pin=await commonPin(),snapshots=await rpcAll(RPCS.map(p=>snapshot(p,pin,prefix,hashes,s.intents)));
  let norm=s=>({...s,completed:s.completed.map(({l1FeeWei,operatorFeeWei,...r})=>r)});
   requireOK(equal(norm(snapshots[0]),norm(snapshots[1])),"両RPCの登録状態またはReceipt不一致");
   for(let i=0;i<prefix;i++)for(let key of ["l1FeeWei","operatorFeeWei"]){let x=snapshots[0].completed[i][key],y=snapshots[1].completed[i][key];requireOK(x===null||y===null||x===y,"両RPCの実手数料が不一致")}
@@ -283,10 +337,10 @@ async function audit(){
  if(prefix<3){let tx=PLAN.transactions[prefix];
   requireOK(BigInt(tx.gasLimitHint)<=BigInt(pin.gasLimit),"Gas limitがブロック上限を超過");
   status("次の1件を両RPCでシミュレートし手数料を取得中…");
-  let estimates=await Promise.all(RPCS.map(p=>estimate(p,pin,tx)));
+  let estimates=await rpcAll(RPCS.map(p=>estimate(p,pin,tx)));
   let maxGas=estimates.map(x=>x.gas).reduce((a,b)=>a>b?a:b),maxPrice=2n*estimates.map(x=>x.suggestion).reduce((a,b)=>a>b?a:b),tip=estimates.map(x=>x.tip).reduce((a,b)=>a>b?a:b);
   requireOK(maxPrice>0n&&tip>=0n&&tip<=maxPrice,"不正な手数料");
-  let samples=await Promise.all(RPCS.map(p=>feeQuote(p,pin,tx,tip,maxPrice)));
+  let samples=await rpcAll(RPCS.map(p=>feeQuote(p,pin,tx,tip,maxPrice)));
   requireOK(equal(samples[0],samples[1]),"両RPCの手数料Oracle不一致");
   let cost=BigInt(tx.gasLimitHint)*maxPrice+BigInt(samples[0].l1)+BigInt(samples[0].operator);
   requireOK(cost<BigInt(snap.balance),"手数料シナリオがDeployer残高を超過");
@@ -296,6 +350,7 @@ async function audit(){
  for(let p of RPCS){requireOK(await nonce(p,CFG.scope.deployer,"latest")===85n+BigInt(prefix)&&await nonce(p,CFG.scope.deployer,"pending")===85n+BigInt(prefix),"検証中に実Nonceが変化しました");requireOK(equal(await getBlock(p,hx(pin.number)),pin),"検証中にcanonical pin変化")}
  requireOK(Math.floor(Date.now()/1000)-Number(pin.timestamp)<=180,"検証ブロックが古くなりました。再確認してください");
  if(prefix<3)await assertLatestTarget(PLAN.transactions[prefix]);
+ requireOK(Math.floor(Date.now()/1000)-Number(pin.timestamp)<=180,"検証ブロックが古くなりました。再確認してください");
  let ev={format:"VERA-V6-PQ-MAINNET-EPOCH2-KEY-REGISTRATION-RECEIPT-EVIDENCE-1",planSHA256:CFG.planSHA256,chainId:8453,providerResults:["Base official","PublicNode"],pin,actual:snap,providerReceiptFees:snapshots.map((x,i)=>({provider:RPCS[i][0],fees:x.completed.map(t=>({hash:t.hash,l1FeeWei:t.l1FeeWei,operatorFeeWei:t.operatorFeeWei}))})),quote:qout,registrationComplete:prefix===3,activationApproved:false,fundingApproved:false,l1FinalityVerified:false};
  return {prefix,pin,snap,quote:qout,evidence:ev,hashes}
 }
@@ -322,7 +377,7 @@ async function sendOne(){
   requireOK(qtyWallet(await rpcWallet("eth_getTransactionCount",[tx.from,"latest"]))===BigInt(tx.nonce)&&
             qtyWallet(await rpcWallet("eth_getTransactionCount",[tx.from,"pending"]))===BigInt(tx.nonce),"MetaMask RPC nonce不一致");
   await assertLatestTarget(tx);await accountCheck();
-  requireOK(v===sessionVersion,"ウォレット状態変更");
+  requireOK(v===sessionVersion&&Date.now()-old.createdAt<180000&&Math.floor(Date.now()/1000)-Number(a.pin.timestamp)<=180,"ウォレット状態変更または確認期限切れ");
   let s=saved();requireOK(s.pending===null&&!s.hashes[index]&&equal(s.hashes,a.hashes),"送信済み・送信状態不明または履歴変更");
   $("next").textContent=tx.name;$("nonce").textContent=tx.nonce;$("gaslimit").textContent=tx.gasLimitHint;$("maxfee").textContent=q.maxFee+" wei";$("feecost").textContent=eth(q.cost);$("feeceiling").textContent=eth(old.quote.approvalCeiling);
   // Persist an unknown-state lock before invoking wallet. Never auto-retry.
